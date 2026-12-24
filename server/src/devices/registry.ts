@@ -1,0 +1,87 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Audit, Store } from "../store";
+
+export class HttpError extends Error {
+  constructor(public status: number, public code: string) {
+    super(code);
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const ENROLL_TTL_MS = 10 * 60 * 1000;
+
+export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID.test(s);
+
+export class DeviceRegistry {
+  private codes = new Map<string, number>();
+  constructor(private store: Store, private audit: Audit, private now: () => number = Date.now) {}
+
+  createEnrollCode(): string {
+    const code = randomBytes(8).toString("hex");
+    this.codes.set(code, this.now() + ENROLL_TTL_MS);
+    this.audit.log("enroll_code_created");
+    return code;
+  }
+
+  async register(deviceId: unknown, name: unknown, code: unknown): Promise<string> {
+    if (!isUuid(deviceId)) throw new HttpError(400, "invalid_device_id");
+    if (typeof name !== "string" || name.length < 1 || name.length > 64) throw new HttpError(400, "invalid_name");
+    if (typeof code !== "string") throw new HttpError(400, "invalid_code");
+    const exp = this.codes.get(code);
+    if (exp === undefined || exp <= this.now()) throw new HttpError(403, "bad_enroll_code");
+    if (this.store.getDevice(deviceId)) throw new HttpError(409, "already_registered");
+    this.codes.delete(code); // one-time use
+    const secret = randomBytes(32).toString("base64url");
+    await this.store.saveDevice({ deviceId, name, secretHash: sha(secret), registeredAt: this.now(), revoked: false });
+    this.audit.log("device_registered", { deviceId, name });
+    return secret;
+  }
+
+  /**
+   * Zero-touch registration: the agent registers itself on first run, no enrollment code needed.
+   * Safe to leave open because appearing in the device list grants nothing by itself — connecting
+   * still needs the owner's password, and the device owner still approves each session locally.
+   */
+  async selfRegister(deviceId: unknown, name: unknown): Promise<string> {
+    if (!isUuid(deviceId)) throw new HttpError(400, "invalid_device_id");
+    if (typeof name !== "string" || name.length < 1 || name.length > 64) throw new HttpError(400, "invalid_name");
+    if (this.store.getDevice(deviceId)) throw new HttpError(409, "already_registered");
+    const secret = randomBytes(32).toString("base64url");
+    await this.store.saveDevice({ deviceId, name, secretHash: sha(secret), registeredAt: this.now(), revoked: false });
+    this.audit.log("device_self_registered", { deviceId, name });
+    return secret;
+  }
+
+  authenticate(deviceId: unknown, secret: unknown): boolean {
+    if (!isUuid(deviceId) || typeof secret !== "string") return false;
+    const rec = this.store.getDevice(deviceId);
+    if (!rec || rec.revoked) return false;
+    const a = Buffer.from(sha(secret), "hex");
+    const b = Buffer.from(rec.secretHash, "hex");
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  isActive(deviceId: string): boolean {
+    const rec = this.store.getDevice(deviceId);
+    return !!rec && !rec.revoked;
+  }
+
+  async revoke(deviceId: string): Promise<boolean> {
+    const rec = this.store.getDevice(deviceId);
+    if (!rec) return false;
+    rec.revoked = true;
+    await this.store.saveDevice(rec); // durable before we report success
+    this.audit.log("device_revoked", { deviceId });
+    return true;
+  }
+
+  list(isOnline: (id: string) => boolean) {
+    return this.store.allDevices().map((d) => ({
+      deviceId: d.deviceId,
+      name: d.name,
+      revoked: d.revoked,
+      online: !d.revoked && isOnline(d.deviceId),
+    }));
+  }
+}

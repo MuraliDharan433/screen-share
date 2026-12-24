@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+public/
+*.log
+*.bak
+.env
+data/
+deploy/.env
+server/server.config.ps1
+release/
+server/downloads/
+.run/

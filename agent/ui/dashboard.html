@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy Remote Connect — this device</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --fg:#14171c; --muted:#667085; --line:#e4e7ec; --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --soft:#eef2ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0e1116; --card:#171b22; --fg:#e8eaee; --muted:#98a2b3; --line:#2a303a; --accent:#6ea8ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --soft:#1b2540; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
+  .logo { width:30px; height:30px; border-radius:8px; background:var(--accent); display:grid; place-items:center; color:#fff; font-weight:700; }
+  header h1 { font-size:16px; margin:0; flex:1; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid var(--line); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .pill.online .dot { background:var(--ok); } .pill.connecting .dot { background:var(--warn); } .pill.offline .dot, .pill.not_registered .dot { background:var(--bad); }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 60px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .card h2 { margin:0 0 4px; font-size:16px; }
+  .muted { color:var(--muted); font-size:13.5px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .row.between { justify-content:space-between; }
+  label { display:block; font-size:13px; font-weight:600; margin:12px 0 4px; }
+  input[type=text], input[type=password], textarea { width:100%; padding:10px 12px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  textarea { min-height:70px; resize:vertical; font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  button { font:inherit; font-weight:600; padding:9px 16px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { background:var(--bad); border-color:var(--bad); color:#fff; }
+  button.good { background:var(--ok); border-color:var(--ok); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .alert { border:2px solid var(--warn); background:color-mix(in srgb, var(--warn) 10%, var(--card)); }
+  .live { border:2px solid var(--bad); background:color-mix(in srgb, var(--bad) 8%, var(--card)); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 12px; }
+  .chip { background:var(--soft); color:var(--accent); padding:3px 10px; border-radius:999px; font-size:13px; font-weight:600; }
+  code { background:var(--bg); padding:2px 6px; border-radius:5px; font-size:12.5px; word-break:break-all; }
+  .toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+  .toggle:first-of-type { border-top:0; }
+  .err { color:var(--bad); font-size:14px; margin:8px 0 0; }
+  .ok { color:var(--ok); font-size:14px; margin:8px 0 0; }
+  details summary { cursor:pointer; font-weight:600; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">R</div>
+  <h1>Easy Remote Connect <span class="muted" id="devname"></span></h1>
+  <span class="pill" id="link"><span class="dot"></span><span id="linktext">…</span></span>
+</header>
+
+<main>
+  <!-- Someone is asking for access -->
+  <section class="card alert" id="request" hidden>
+    <h2>Remote access request</h2>
+    <div class="muted">Someone signed in to your server wants to connect to this device.</div>
+    <p style="margin:10px 0 0"><b id="req-who"></b> is requesting:</p>
+    <div class="chips" id="req-chips"></div>
+    <div class="row">
+      <button class="good" id="allow-all">Allow</button>
+      <button id="allow-view">View only</button>
+      <button class="danger" id="reject">Reject</button>
+    </div>
+    <p class="muted" style="margin-bottom:0">"View only" shares the screen and audio but blocks the keyboard and mouse. If you did not expect this, press Reject.</p>
+  </section>
+
+  <!-- A session is running -->
+  <section class="card live" id="session" hidden>
+    <div class="row between">
+      <div>
+        <h2>Remote session active</h2>
+        <div class="muted"><b id="ses-who"></b> · since <span id="ses-since"></span></div>
+      </div>
+      <button class="danger" id="end">End session now</button>
+    </div>
+    <div class="chips" id="ses-chips"></div>
+    <div class="muted" id="ses-unatt" hidden>Unattended session: the controller must enter your PIN before anything is shared.</div>
+  </section>
+
+  <!-- First-time setup -->
+  <section class="card" id="setup" hidden>
+    <h2>Connect this device to your server</h2>
+    <div class="muted">This device just tried to register itself automatically and couldn't reach a server yet
+      (none configured, or it's offline) — this device's ID is <code id="setup-devid"></code>. You can either
+      wait (it keeps retrying every time the agent starts) or pair it manually below.</div>
+    <label for="pair">Pairing code</label>
+    <textarea id="pair" placeholder="PRC1.…" spellcheck="false"></textarea>
+    <div class="muted">From the controller (open your server's URL in a browser), open <b>Add device</b> and generate one — or just
+      fill in the server URL below and leave the code blank to register with no code at all.</div>
+    <details>
+      <summary class="muted">Enter server and code separately</summary>
+      <label for="server">Server URL</label>
+      <input type="text" id="server" placeholder="https://your-server.example.com" spellcheck="false">
+      <label for="code">One-time code (leave blank to self-register with no code)</label>
+      <input type="text" id="code" spellcheck="false">
+    </details>
+    <label for="name">Device name</label>
+    <input type="text" id="name" spellcheck="false">
+    <div class="row" style="margin-top:14px"><button class="primary" id="register">Register this device</button></div>
+    <div class="err" id="setup-err" hidden></div>
+  </section>
+
+  <!-- Home -->
+  <section class="card" id="home" hidden>
+    <h2>This device</h2>
+    <div class="muted" id="home-msg"></div>
+    <p style="margin:12px 0 4px"><span class="muted">Device ID</span><br><code id="devid"></code></p>
+    <p style="margin:8px 0 0"><span class="muted">Server</span><br><code id="srv"></code></p>
+    <div class="err" id="link-err" hidden></div>
+  </section>
+
+  <section class="card" id="settings" hidden>
+    <h2>Settings</h2>
+    <div class="toggle">
+      <div><b>Start when I sign in</b><div class="muted">Keeps this device available without opening anything.</div></div>
+      <input type="checkbox" id="autostart">
+    </div>
+    <div class="toggle" style="align-items:flex-start">
+      <div style="flex:1">
+        <b>Unattended access</b>
+        <div class="muted">Lets you connect when nobody is at this PC. Sessions start without a prompt but stay locked until you enter this PIN in the controller. Five wrong PINs lock it for 15 minutes. You can always end a session from this page.</div>
+        <div id="pin-form" hidden>
+          <label for="pin">New PIN (at least 8 characters)</label>
+          <input type="password" id="pin" autocomplete="new-password">
+          <div class="row" style="margin-top:10px"><button class="primary" id="pin-save">Turn on</button><button id="pin-cancel">Cancel</button></div>
+        </div>
+        <div class="err" id="pin-err" hidden></div>
+      </div>
+      <input type="checkbox" id="unatt">
+    </div>
+  </section>
+
+  <section class="card" id="advanced" hidden>
+    <details>
+      <summary>Advanced</summary>
+      <div class="row" style="margin-top:12px">
+        <button id="reset">Forget this server</button>
+        <button class="danger" id="quit">Quit agent</button>
+      </div>
+      <p class="muted">"Forget this server" disconnects and lets you register with another server. "Quit agent" stops the agent completely.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+let st = null, busy = false, lastPending = null;
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-PRC-Token": TOKEN, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+const LINK = {
+  online: ["Online", "online"], connecting: ["Connecting…", "connecting"],
+  offline: ["Offline", "offline"], not_registered: ["Not set up", "not_registered"],
+};
+const when = (s) => new Date(s * 1000).toLocaleTimeString();
+const chips = (el, items) => { el.innerHTML = ""; items.forEach((t) => { const c = document.createElement("span"); c.className = "chip"; c.textContent = t; el.appendChild(c); }); };
+
+function render() {
+  const s = st; if (!s) return;
+  $("devname").textContent = "· " + s.deviceName;
+  const [text, cls] = s.session ? ["Connected", "online"] : LINK[s.link] || [s.link, ""];
+  $("link").className = "pill " + cls;
+  $("linktext").textContent = text;
+
+  $("request").hidden = !s.pending;
+  if (s.pending) {
+    $("req-who").textContent = s.pending.controller;
+    chips($("req-chips"), s.pending.requested);
+    if (lastPending !== s.pending.since) {
+      lastPending = s.pending.since;
+      document.title = "⚠ Access request — Easy Remote Connect";
+      try { if (window.Notification && Notification.permission === "granted") new Notification("Remote access request", { body: s.pending.controller }); } catch (e) {}
+      window.focus();
+    }
+  } else { lastPending = null; document.title = s.session ? "● Connected — Easy Remote Connect" : "Easy Remote Connect — this device"; }
+
+  $("session").hidden = !s.session;
+  if (s.session) {
+    $("ses-who").textContent = s.session.controller;
+    $("ses-since").textContent = when(s.session.since);
+    chips($("ses-chips"), s.session.granted);
+    $("ses-unatt").hidden = !s.session.unattended;
+  }
+
+  $("setup").hidden = s.registered;
+  $("home").hidden = !s.registered;
+  $("settings").hidden = !s.registered;
+  $("advanced").hidden = !s.registered;
+  if (!s.registered) {
+    $("setup-devid").textContent = s.deviceId;
+    if (!$("name").value) $("name").value = s.deviceName;
+  }
+  if (s.registered) {
+    $("devid").textContent = s.deviceId;
+    $("srv").textContent = s.serverUrl || "";
+    $("home-msg").textContent = s.session ? "Someone is connected to this device right now."
+      : s.link === "online" ? "Online and ready. Nobody is connected to this device right now."
+      : s.link === "connecting" ? "Connecting to your server… (a free server may take about a minute to wake up)"
+      : "Not connected to your server. The agent keeps retrying automatically.";
+    $("link-err").hidden = !s.linkError || s.link === "online";
+    $("link-err").textContent = s.linkError || "";
+    if (document.activeElement !== $("autostart")) $("autostart").checked = s.autostart;
+    if (!pinOpen) $("unatt").checked = s.unattended;
+  }
+}
+
+async function poll() {
+  try { st = await api("/api/state"); render(); }
+  catch (e) { $("linktext").textContent = "Agent not reachable"; }
+}
+
+function decodePair(v) {
+  v = v.trim();
+  if (!v.startsWith("PRC1.")) return null;
+  try {
+    let b = v.slice(5).replace(/-/g, "+").replace(/_/g, "/");
+    while (b.length % 4) b += "=";
+    const o = JSON.parse(atob(b));
+    return o && o.s && o.c ? { server: o.s, code: o.c } : null;
+  } catch (e) { return null; }
+}
+
+$("pair").addEventListener("input", () => {
+  const d = decodePair($("pair").value);
+  if (d) { $("server").value = d.server; $("code").value = d.code; }
+});
+
+$("register").onclick = async () => {
+  const err = $("setup-err"); err.hidden = true;
+  const d = decodePair($("pair").value) || { server: $("server").value, code: $("code").value };
+  if (!d.server) { err.textContent = "Paste the pairing code, or fill in at least the server URL."; err.hidden = false; return; }
+  $("register").disabled = true; $("register").textContent = "Registering…";
+  try { await api("/api/register", { server: d.server, code: d.code || null, name: $("name").value }); await poll(); }
+  catch (e) { err.textContent = e.message; err.hidden = false; }
+  $("register").disabled = false; $("register").textContent = "Register this device";
+};
+
+const respond = (mode) => api("/api/respond", { mode }).then(poll);
+$("allow-all").onclick = () => respond("all");
+$("allow-view").onclick = () => respond("view");
+$("reject").onclick = () => respond("reject");
+$("end").onclick = () => api("/api/end", {}).then(poll);
+
+$("autostart").onchange = async (e) => {
+  try { await api("/api/autostart", { enable: e.target.checked }); } catch (x) { alert(x.message); e.target.checked = !e.target.checked; }
+};
+
+let pinOpen = false;
+$("unatt").onchange = async (e) => {
+  $("pin-err").hidden = true;
+  if (e.target.checked) { pinOpen = true; $("pin-form").hidden = false; $("pin").focus(); }
+  else {
+    pinOpen = false; $("pin-form").hidden = true;
+    try { await api("/api/unattended", { enable: false }); } catch (x) { alert(x.message); }
+    poll();
+  }
+};
+$("pin-cancel").onclick = () => { pinOpen = false; $("pin-form").hidden = true; $("pin").value = ""; $("unatt").checked = false; };
+$("pin-save").onclick = async () => {
+  const err = $("pin-err"); err.hidden = true;
+  try {
+    await api("/api/unattended", { enable: true, pin: $("pin").value });
+    pinOpen = false; $("pin-form").hidden = true; $("pin").value = ""; poll();
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+};
+
+$("reset").onclick = async () => {
+  if (!confirm("Forget this server? This device will disconnect and you will have to pair it again.")) return;
+  await api("/api/reset", {}).catch(() => {}); poll();
+};
+$("quit").onclick = async () => {
+  if (!confirm("Quit the agent? This device will not be reachable until it is started again.")) return;
+  await api("/api/quit", {}).catch(() => {});
+  document.body.innerHTML = "<main><div class='card'><h2>Agent stopped</h2><p class='muted'>You can close this tab.</p></div></main>";
+};
+
+try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

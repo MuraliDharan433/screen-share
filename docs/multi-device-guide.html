@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy Remote Connect — Multi-device setup</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1c1c1a; --muted:#6b6b66; --card:#ffffff; --line:#e3e2dc; --accent:#1f6feb; --code:#f1f0ea; --ok:#1a7f37; --warn:#9a6700; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --fg:#ececE6; --muted:#9a9a93; --card:#1c1c1a; --line:#33332f; --accent:#6ea8ff; --code:#242421; --ok:#56d364; --warn:#e3b341; --bad:#ff7b72; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 21px; margin: 44px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  p, li { color: var(--fg); }
+  .sub { color: var(--muted); margin-top: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+  .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .role b { display:block; margin-bottom: 4px; }
+  .tag { display:inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border:1px solid var(--line); color: var(--muted); margin-right: 4px; }
+  .ipbox { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .ipbox input { padding: 7px 10px; font: inherit; border:1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); width: 230px; }
+  pre { position: relative; background: var(--code); border:1px solid var(--line); border-radius: 8px; padding: 12px 70px 12px 12px; overflow-x: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 8px 0; }
+  pre button { position: absolute; top: 8px; right: 8px; font: 12px system-ui; padding: 3px 9px; border:1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); cursor: pointer; }
+  code.i { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 40px; margin: 18px 0; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 600; display:grid; place-items:center; font-size: 14px; }
+  .note { border-left: 4px solid var(--warn); padding: 8px 12px; background: var(--card); border-radius: 0 8px 8px 0; margin: 10px 0; }
+  .good { border-left-color: var(--ok); } .bad { border-left-color: var(--bad); }
+  table { width:100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align:left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  svg text { fill: var(--fg); font: 13px system-ui; }
+  .ip { font-weight: 600; }
+  nav a { margin-right: 14px; color: var(--accent); text-decoration: none; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Easy Remote Connect — multi-device setup</h1>
+  <p class="sub">One <b>server</b>, one or more <b>controlled devices</b> (run the agent), and a <b>controller device</b> (Chrome). All on your own network.</p>
+
+  <div class="ipbox">
+    <label>Server IP address on your network: <input id="ip" placeholder="e.g. 192.168.1.50" autocomplete="off"></label>
+    <small style="color:var(--muted)"> — type it once; every command below updates.</small>
+  </div>
+
+  <nav style="margin-top:10px">
+    <a href="#overview">Overview</a><a href="#a">A. Server</a><a href="#b">B. Controlled device</a><a href="#c">C. Controller device</a>
+    <a href="#d">D. Run every time</a><a href="#e">E. Add / remove devices</a><a href="#t">Troubleshooting</a><a href="#l">Limits</a>
+  </nav>
+
+  <h2 id="overview">Overview</h2>
+  <div class="roles">
+    <div class="card role"><b>1. Server machine</b><span class="tag">Node.js</span><span class="tag">always on</span>
+      Handles logins, device list and the "handshake" between devices. It never sees your screen, keyboard or audio. Can be the same PC as a controlled device.</div>
+    <div class="card role"><b>2. Controlled device</b><span class="tag">erc-agent.exe</span>
+      The PC you want to see and control. Runs the agent, captures its screen/audio, performs mouse/keyboard input. Needs someone to approve each session on it.</div>
+    <div class="card role"><b>3. Controller device</b><span class="tag">Chrome + extension</span>
+      Where you sit. Open the controller page, log in, press Connect. No agent or Rust needed here.</div>
+  </div>
+
+  <svg viewBox="0 0 760 190" width="100%" role="img" aria-label="Architecture: controller and agent connect to the server for signaling, then talk directly over WebRTC" style="margin:14px 0">
+    <rect x="20" y="30" width="180" height="70" rx="10" fill="none" stroke="currentColor" opacity=".5"/>
+    <text x="110" y="58" text-anchor="middle" font-weight="600">Controller device</text><text x="110" y="78" text-anchor="middle">Chrome + extension</text>
+    <rect x="290" y="10" width="180" height="70" rx="10" fill="none" stroke="currentColor" opacity=".5"/>
+    <text x="380" y="38" text-anchor="middle" font-weight="600">Server machine</text><text x="380" y="58" text-anchor="middle">https://SERVER:8443</text>
+    <rect x="560" y="30" width="180" height="70" rx="10" fill="none" stroke="currentColor" opacity=".5"/>
+    <text x="650" y="58" text-anchor="middle" font-weight="600">Controlled device</text><text x="650" y="78" text-anchor="middle">erc-agent.exe</text>
+    <line x1="200" y1="50" x2="290" y2="40" stroke="currentColor"/><line x1="560" y1="50" x2="470" y2="40" stroke="currentColor"/>
+    <text x="245" y="34" text-anchor="middle">login + signaling</text><text x="515" y="34" text-anchor="middle">signaling</text>
+    <path d="M110 100 V150 H650 V100" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    <text x="380" y="144" text-anchor="middle" style="fill:var(--accent)">direct WebRTC: screen, audio, mouse, keyboard (same network)</text>
+  </svg>
+
+  <div class="note good"><b>Before you start:</b> all devices must be on the same network (same router/Wi-Fi). Use the <b>same project folder</b> layout <code class="i">C:\prc\easy-remote-connect</code> on the server machine.</div>
+
+  <h2 id="a">A. Server machine (do once)</h2>
+  <ol class="steps">
+    <li><b>Install Node.js and install the server's packages.</b>
+<pre><code>winget install OpenJS.NodeJS.LTS</code></pre>
+      Reopen PowerShell, then:
+<pre><code>cd C:\prc\easy-remote-connect\server
+npm install</code></pre></li>
+
+    <li><b>Find this machine's IP and make it permanent.</b>
+<pre><code>ipconfig</code></pre>
+      Use the "IPv4 Address" (for example 192.168.1.50), type it in the box at the top of this page, and in your router set a <b>DHCP reservation</b> for this PC so the address never changes.</li>
+
+    <li><b>Create a trusted certificate (TLS).</b> The server refuses to accept network connections without TLS.
+<pre><code>winget install FiloSottile.mkcert
+mkcert -install
+mkdir C:\prc\certs
+cd C:\prc\certs
+mkcert -cert-file server.pem -key-file server-key.pem SERVER_IP localhost 127.0.0.1
+mkcert -CAROOT</code></pre>
+      The last command prints a folder. Copy <code class="i">rootCA.pem</code> from it to a USB stick (you need it on the other devices).
+      <div class="note bad"><b>Never copy <code class="i">rootCA-key.pem</code>.</b> Anyone with it can create certificates your devices trust.</div></li>
+
+    <li><b>Create the server settings file.</b> Copy the example and check the paths:
+<pre><code>cd C:\prc\easy-remote-connect\server
+copy server.config.example.ps1 server.config.ps1
+notepad server.config.ps1</code></pre>
+      It should contain <code class="i">PRC_HOST=0.0.0.0</code>, <code class="i">PRC_PORT=8443</code> and the two certificate paths (<code class="i">C:\prc\certs\server.pem</code> and <code class="i">server-key.pem</code>).</li>
+
+    <li><b>Allow the port through Windows Firewall</b> (PowerShell as Administrator):
+<pre><code>New-NetFirewallRule -DisplayName "PRC Server" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Private</code></pre></li>
+
+    <li><b>First start.</b> Choose your owner password (long, unique). It is only read this first time and is stored as a hash.
+<pre><code>cd C:\prc\easy-remote-connect
+$env:PRC_OWNER_PASSWORD = "CHOOSE-A-LONG-PASSWORD"
+powershell -ExecutionPolicy Bypass -File scripts\start-server.ps1</code></pre>
+      You should see: <code class="i">listening on 0.0.0.0:8443 (https/wss)</code>. From <b>another device</b> open <code class="i">https://SERVER_IP:8443/health</code> in Chrome — it must show <code class="i">{"ok":true}</code> (after step C2 there will be no certificate warning).</li>
+  </ol>
+
+  <h2 id="b">B. Controlled device (repeat for each PC you want to control)</h2>
+  <ol class="steps">
+    <li><b>Put the agent on it.</b> No Rust needed here. Copy <code class="i">agent\target\release\erc-agent.exe</code> (built earlier) to <code class="i">C:\prc\erc-agent.exe</code> on this PC. Also copy the <code class="i">scripts</code> folder to <code class="i">C:\prc\scripts</code>.</li>
+
+    <li><b>Trust your certificate authority.</b> Copy <code class="i">rootCA.pem</code> to <code class="i">C:\prc\rootCA.pem</code>, then (PowerShell as Administrator):
+<pre><code>Import-Certificate -FilePath C:\prc\rootCA.pem -CertStoreLocation Cert:\LocalMachine\Root</code></pre></li>
+
+    <li><b>Get a one-time enrollment code</b> — run this on the <b>server machine</b> (valid 10 minutes):
+<pre><code>cd C:\prc\easy-remote-connect
+powershell -ExecutionPolicy Bypass -File scripts\enroll-code.ps1 -Server https://localhost:8443 -Password "YOUR-OWNER-PASSWORD"</code></pre></li>
+
+    <li><b>Register this device</b> (on the controlled PC, replace THE_CODE):
+<pre><code>C:\prc\erc-agent.exe register --server https://SERVER_IP:8443 --code THE_CODE</code></pre>
+      It prints <code class="i">Registered. Device ID: …</code>. Registration is done once per device.</li>
+
+    <li><b>Allow the agent through the firewall</b> (PowerShell as Administrator). WebRTC uses UDP:
+<pre><code>New-NetFirewallRule -DisplayName "PRC Agent" -Direction Inbound -Program "C:\prc\erc-agent.exe" -Action Allow -Profile Private</code></pre></li>
+
+    <li><b>Start the agent</b> and leave its window open:
+<pre><code>C:\prc\erc-agent.exe run</code></pre>
+      Expect <code class="i">Connected to server. Status: ONLINE</code>. This window is where you approve sessions.</li>
+  </ol>
+
+  <h2 id="c">C. Controller device (where you sit)</h2>
+  <ol class="steps">
+    <li><b>Get the extension.</b> Copy the folder <code class="i">extension\dist</code> from your build PC to this computer (for example <code class="i">C:\prc\extension</code>). Chrome must be installed. The agent, Rust and the native host are <b>not</b> needed here.</li>
+
+    <li><b>Trust your certificate authority.</b> Windows (PowerShell as Administrator):
+<pre><code>Import-Certificate -FilePath C:\prc\rootCA.pem -CertStoreLocation Cert:\LocalMachine\Root</code></pre>
+      macOS (Terminal):
+<pre><code>sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/Downloads/rootCA.pem</code></pre>
+      Restart Chrome afterwards.</li>
+
+    <li><b>Load the extension.</b> Chrome → <code class="i">chrome://extensions</code> → turn on <b>Developer mode</b> → <b>Load unpacked</b> → choose the <code class="i">dist</code> folder.</li>
+
+    <li><b>Connect.</b> Click the extension icon → <b>Open controller</b>.
+      <ul>
+        <li>Server URL: <code class="i ip-text">https://SERVER_IP:8443</code></li>
+        <li>Password: the owner password → <b>Log in</b>. Chrome asks to allow access to the server — click <b>Allow</b>.</li>
+        <li>Tick what you want (screen, audio, microphone, keyboard, mouse) → <b>Connect</b> on the device.</li>
+        <li><b>On the controlled PC</b>, type <code class="i">y</code> + Enter in the agent window (<code class="i">v</code> for view-only).</li>
+        <li>Click the remote screen to control it. Disconnect (or Enter on the controlled PC) ends the session instantly.</li>
+      </ul>
+      The popup may say "Agent not detected" on this computer. That is normal — it only matters on a controlled device that uses the popup.</li>
+  </ol>
+
+  <h2 id="d">D. Make it run every time</h2>
+  <p>These scripts create per-user Windows scheduled tasks that start when that user <b>logs on</b> (no admin needed).</p>
+
+  <h3>Server machine</h3>
+<pre><code>cd C:\prc\easy-remote-connect
+powershell -ExecutionPolicy Bypass -File scripts\install-autostart-windows.ps1 -Server</code></pre>
+  <p>The server starts hidden. Its log is <code class="i">server\server.log</code>. Test it: sign out and in, then open <code class="i">https://SERVER_IP:8443/health</code> from another device.</p>
+
+  <h3>Each controlled device</h3>
+<pre><code>powershell -ExecutionPolicy Bypass -File C:\prc\scripts\install-autostart-windows.ps1 -Agent -AgentExe C:\prc\erc-agent.exe</code></pre>
+  <p>The agent starts in a <b>visible window</b> at logon, because that window is where you approve sessions.</p>
+
+  <h3>Keep the machines available</h3>
+<pre><code>powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0</code></pre>
+  <div class="note">Tasks start at <b>logon</b>, not at power-on. If a PC must come back after a reboot with nobody present, turn on automatic sign-in for it (and consider the physical-security trade-off) — or use "netplwiz".</div>
+  <p>To remove the tasks: <code class="i">install-autostart-windows.ps1 -Remove</code>.</p>
+
+  <h2 id="e">E. Add or remove devices</h2>
+  <h3>Add another controlled device</h3>
+  <p>Repeat <b>part B</b> on the new PC with a <b>new enrollment code</b>. It appears in the controller's device list.</p>
+  <h3>Add another controller</h3>
+  <p>Repeat <b>part C</b> on the new computer. Same server URL and password.</p>
+  <h3>Revoke a lost or retired device</h3>
+  <p>Get the Device ID from the controller page (it is shown under the device name), then on the server machine:</p>
+<pre><code>$t = (Invoke-RestMethod -Method Post https://localhost:8443/auth/login -ContentType application/json -Body (@{password="YOUR-OWNER-PASSWORD"} | ConvertTo-Json)).token
+Invoke-RestMethod -Method Post https://localhost:8443/devices/DEVICE_ID/revoke -Headers @{Authorization="Bearer $t"}</code></pre>
+  <p>The device is cut off immediately and can never get a token again.</p>
+
+  <h2 id="t">Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>Likely cause and fix</th></tr>
+    <tr><td>"Failed to fetch" on the controller, or a certificate warning at <code class="i">/health</code></td><td>The controller device doesn't trust the certificate. Redo C2 and restart Chrome. Also check the URL uses <code class="i">https://</code> and the IP is in the certificate (re-run mkcert with the right IP).</td></tr>
+    <tr><td>Page doesn't load from another device</td><td>Firewall rule (A5) missing, the IP changed, or the devices are on different networks/guest Wi-Fi.</td></tr>
+    <tr><td>Device shows Offline</td><td>Agent not running or not connected. Look at its window for <code class="i">Connected to server</code>; click <b>Refresh devices</b>.</td></tr>
+    <tr><td>Stuck on "Waiting for approval"</td><td>Type <code class="i">y</code> in the <b>controlled PC's</b> agent window within 60 seconds. If you are away from it, see Limits.</td></tr>
+    <tr><td>Approved but no screen, WebRTC "failed"</td><td>Agent firewall rule (B5) missing, or the devices are on different networks (see Limits). Check the log under the controller page.</td></tr>
+    <tr><td>Server says "Refusing to listen on a non-loopback address without TLS"</td><td>The TLS paths in <code class="i">server.config.ps1</code> are wrong or the file isn't being read.</td></tr>
+    <tr><td>Autostart didn't happen</td><td>Open Task Scheduler and run the "EasyRemoteConnect-…" task manually; check <code class="i">server\server.log</code>. Make sure Node.js is on the user's PATH.</td></tr>
+    <tr><td>Wrong password after changing it</td><td>The password is only read on the first run. To reset: stop the server, delete <code class="i">server\data</code>, set <code class="i">PRC_OWNER_PASSWORD</code>, start, and register the devices again.</td></tr>
+  </table>
+
+  <h2 id="l">Limits you should know about</h2>
+  <ul>
+    <li><b>Someone must approve at the controlled PC.</b> Each session needs <code class="i">y</code> typed on that device. You cannot approve from the controller, so this does not yet support controlling a PC you are away from. An optional unattended mode (for example a per-controller PIN) can be added if you want it.</li>
+    <li><b>Same network only.</b> The controller does not use STUN/TURN yet. Across the internet or different networks you would need a TURN server (or a VPN that makes the devices appear on one network) and a small controller change. Ask and it can be added.</li>
+    <li>Control works on display 1; other displays are view-only. Elevated (administrator/UAC) windows can't be controlled.</li>
+    <li>System audio works on Windows controlled devices. It is unavailable on macOS ones; the microphone works on both.</li>
+    <li>Video is JPEG frames over WebRTC, tuned for ~12 fps on a LAN.</li>
+  </ul>
+
+  <h2>Security checklist</h2>
+  <ul>
+    <li>Use a long, unique owner password; never reuse one that you have pasted into a chat.</li>
+    <li>Keep <code class="i">rootCA-key.pem</code> on the server machine only.</li>
+    <li>Only allow the firewall rules on the <b>Private</b> profile. Don't forward port 8443 on your router.</li>
+    <li>Revoke devices you no longer use (part E).</li>
+  </ul>
+</main>
+
+<script>
+  // Fill the server IP into every command on the page.
+  const ipInput = document.getElementById('ip');
+  const targets = [...document.querySelectorAll('pre code, code.i, svg text')];
+  targets.forEach(el => el.dataset.orig = el.textContent);
+  function apply() {
+    const v = ipInput.value.trim() || 'SERVER_IP';
+    targets.forEach(el => { el.textContent = el.dataset.orig.replace(/SERVER_IP/g, v); });
+    try { localStorage.setItem('prc-ip', ipInput.value.trim()); } catch (e) {}
+  }
+  try { ipInput.value = localStorage.getItem('prc-ip') || ''; } catch (e) {}
+  ipInput.addEventListener('input', apply);
+  apply();
+
+  // Copy buttons.
+  document.querySelectorAll('pre').forEach(pre => {
+    const b = document.createElement('button');
+    b.textContent = 'Copy';
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pre.querySelector('code').textContent); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Select + Ctrl+C'; }
+      setTimeout(() => b.textContent = 'Copy', 1500);
+    });
+    pre.appendChild(b);
+  });
+</script>
+</body>
+</html>

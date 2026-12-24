@@ -1,0 +1,5 @@
+# Statically link the MSVC C runtime so erc-agent.exe runs on any Windows machine with no
+# separately-installed Visual C++ Redistributable (otherwise it fails silently at startup with
+# STATUS_DLL_NOT_FOUND on a machine that never had Visual Studio / Build Tools installed).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

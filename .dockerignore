@@ -1,0 +1,13 @@
+**/node_modules
+**/data
+**/*.log
+**/*.bak
+**/.env
+.git
+.run
+agent
+extension
+release
+server/downloads
+server/public
+server/server.config.ps1

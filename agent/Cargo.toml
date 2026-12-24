@@ -1,0 +1,36 @@
+[package]
+name = "erc-agent"
+version = "0.4.0"
+edition = "2021"
+description = "Easy Remote Connect native device agent"
+
+[dependencies]
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+anyhow = "1"
+bytes = "1"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+# OS-native TLS (SChannel on Windows, Security.framework on macOS): trusts the OS certificate store.
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+reqwest = { version = "0.12", features = ["json"] }
+webrtc = "0.12"
+# Small blocking HTTP server for the local dashboard (127.0.0.1 only).
+tiny_http = "0.12"
+# Unattended-mode PIN: PBKDF2-HMAC-SHA256 (stored only as salt + hash) and hidden console input.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+rpassword = "7"
+# Screen capture (DXGI on Windows, CoreGraphics on macOS) and JPEG encoding.
+scrap = "0.5"
+jpeg-encoder = { version = "0.6", features = ["simd"] }
+# Audio capture: WASAPI loopback (system) on Windows, microphone everywhere.
+cpal = "0.15"
+# Remote input (SendInput on Windows, CGEvent on macOS).
+enigo = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+jpeg-decoder = { version = "0.3", default-features = false }

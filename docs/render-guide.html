@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy Remote Connect — use it from anywhere (free)</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1c1c1a; --muted:#6b6b66; --card:#ffffff; --line:#e3e2dc; --accent:#1f6feb; --code:#f1f0ea; --ok:#1a7f37; --warn:#9a6700; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141413; --fg:#ececE6; --muted:#9a9a93; --card:#1c1c1a; --line:#33332f; --accent:#6ea8ff; --code:#242421; --ok:#56d364; --warn:#e3b341; --bad:#ff7b72; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 21px; margin: 44px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .sub { color: var(--muted); margin-top: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .ipbox { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .ipbox input { padding: 7px 10px; font: inherit; border:1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); width: min(100%, 420px); }
+  pre { position: relative; background: var(--code); border:1px solid var(--line); border-radius: 8px; padding: 12px 70px 12px 12px; overflow-x: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 8px 0; }
+  pre button { position: absolute; top: 8px; right: 8px; font: 12px system-ui; padding: 3px 9px; border:1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); cursor: pointer; }
+  code.i { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 40px; margin: 18px 0; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 600; display:grid; place-items:center; font-size: 14px; }
+  .note { border-left: 4px solid var(--warn); padding: 8px 12px; background: var(--card); border-radius: 0 8px 8px 0; margin: 10px 0; }
+  .good { border-left-color: var(--ok); } .bad { border-left-color: var(--bad); }
+  table { width:100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align:left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  nav a { margin-right: 14px; color: var(--accent); text-decoration: none; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Use it from anywhere — free</h1>
+  <p class="sub">Everything here costs nothing: a free Render web service, a free MongoDB Atlas database, a free GitHub repo, and free public STUN. No domain and no paid disk.</p>
+
+  <div class="ipbox">
+    <label>Your Render URL (fill in after step 3): <input id="url" placeholder="https://erc-server-xxxx.onrender.com" autocomplete="off"></label>
+  </div>
+  <nav style="margin-top:10px">
+    <a href="#how">How it works</a><a href="#s1">1. MongoDB</a><a href="#s2">2. GitHub</a><a href="#s3">3. Render</a><a href="#s4">4. Pair a device</a>
+    <a href="#s5">5. Connect</a><a href="#ondemand">Server only when needed</a><a href="#turn">TURN</a><a href="#t">Troubleshooting</a>
+  </nav>
+
+  <h2 id="how">How it works</h2>
+  <div class="grid">
+    <div class="card"><b>Render (free)</b><br>Runs the small signaling server over HTTPS. It sleeps when idle and wakes on the next request (about a minute).</div>
+    <div class="card"><b>MongoDB Atlas (free)</b><br>Stores registered devices, the hashed owner password and the audit log, so nothing is lost when Render restarts.</div>
+    <div class="card"><b>Direct WebRTC</b><br>Screen, audio, keyboard and mouse go straight between your two devices. They never pass through Render.</div>
+  </div>
+  <div class="note good"><b>Cost:</b> £0/$0. Free-tier limits change, so check each provider's current page. MongoDB's licence (SSPL) is free to use but not OSI "open source"; the rest (Node, Rust, Chrome extension code, coturn, Caddy) is open source.</div>
+  <div class="note"><b>Approval:</b> by default a session must be approved with <code class="i">y</code> on the controlled PC. To use a PC you are away from, turn on <b>unattended mode</b> there once (step 4). It is opt-in, PIN-protected and always visible on that PC.</div>
+
+  <h2 id="s1">1. Free MongoDB database (Atlas)</h2>
+  <ol class="steps">
+    <li>Create a free account at <b>mongodb.com/atlas</b> and create a cluster on the <b>M0 (free)</b> tier.</li>
+    <li><b>Database Access</b> → add a database user with a long random password. Keep the username and password; use only letters and digits in the password to avoid URL-encoding problems.</li>
+    <li><b>Network Access</b> → add <code class="i">0.0.0.0/0</code> (allow from anywhere). Render's free tier has no fixed IP address, and the database is still protected by the user password and TLS.</li>
+    <li><b>Connect → Drivers</b> → copy the connection string. It looks like:
+<pre><code>mongodb+srv://USER:PASSWORD@cluster0.abcde.mongodb.net/?retryWrites=true&amp;w=majority</code></pre>
+    Replace <code class="i">USER</code> and <code class="i">PASSWORD</code>. Keep it secret.</li>
+  </ol>
+
+  <h2 id="s2">2. Put the project on GitHub (private repo)</h2>
+  <ol class="steps">
+    <li>Create a free account at github.com and a new <b>private</b> repository named <code class="i">easy-remote-connect</code> (empty).</li>
+    <li>On your PC, in the project folder:
+<pre><code>cd C:\prc\easy-remote-connect
+git init
+git add .
+git status
+git commit -m "Easy Remote Connect"
+git branch -M main
+git remote add origin https://github.com/YOUR_USER/easy-remote-connect.git
+git push -u origin main</code></pre>
+    Check that <code class="i">git status</code> does <b>not</b> list <code class="i">data</code>, <code class="i">.env</code>, <code class="i">target</code> or <code class="i">node_modules</code> (they are in .gitignore). Never commit passwords or connection strings.</li>
+  </ol>
+
+  <h2 id="s3">3. Deploy on Render (free)</h2>
+  <ol class="steps">
+    <li>Create a free account at render.com and connect your GitHub account.</li>
+    <li><b>New +</b> → <b>Blueprint</b> → choose the repository. Render reads <code class="i">render.yaml</code> (plan: free, Docker).</li>
+    <li>Render asks for the values marked secret:
+      <ul>
+        <li><code class="i">PRC_MONGODB_URI</code> — the Atlas connection string from step 1.</li>
+        <li><code class="i">PRC_OWNER_PASSWORD</code> — your owner login password (long and unique; used on first start only, then stored hashed).</li>
+        <li>Leave the TURN values empty for now. <code class="i">PRC_TOKEN_KEY</code> is generated for you.</li>
+      </ul></li>
+    <li>Click <b>Apply</b> and wait for the build (a few minutes). When it says <b>Live</b>, copy the URL (like <code class="i">https://erc-server-xxxx.onrender.com</code>) into the box at the top of this page.</li>
+    <li>Test it in any browser: <code class="i">SERVER_URL/health</code> must show <code class="i">{"ok":true}</code>. After idle time the first request can take about a minute while it wakes up.</li>
+  </ol>
+
+  <h2 id="s4">4. Pair each device you want to control (no terminal)</h2>
+  <ol class="steps">
+    <li><b>Start the agent on that PC.</b> Double-click <code class="i">erc-agent.exe</code>. A console window appears (just leave it) and the agent's <b>dashboard</b> opens in your browser at <code class="i">http://127.0.0.1:47820</code>.</li>
+    <li><b>Generate a pairing code.</b> On the computer where you sit, open the extension → <b>Open controller</b> → sign in with <code class="i">SERVER_URL</code> and your owner password → <b>Add device</b> → <b>Generate pairing code</b> → <b>Copy</b>.</li>
+    <li><b>Paste it into the agent's dashboard</b> on the PC you are pairing and click <b>Register this device</b>. The status turns <b>Online</b>, and the device shows up under <i>Devices</i> in the controller. No certificate setup is needed because Render's HTTPS is already trusted.</li>
+    <li><b>Optional settings</b>, in the same dashboard:
+      <ul>
+        <li><b>Start when I sign in</b> — turn on so the agent starts by itself (hidden, no window).</li>
+        <li><b>Unattended access</b> — needed to connect when nobody is at that PC. Turn it on and choose a PIN of at least 8 characters (stored only as a hash on that PC). Sessions then start without a prompt but stay <b>locked</b> until you type the PIN in the controller. The PIN travels over the encrypted WebRTC channel, not through the server. Five wrong PINs stop the session and lock unattended access for 15 minutes. You can always end a session from the dashboard.</li>
+      </ul></li>
+    <li>Allow the agent in Windows Firewall when it asks (Private networks).</li>
+  </ol>
+
+  <h2 id="s5">5. Connect from anywhere</h2>
+  <ol class="steps">
+    <li>Install Chrome and load the extension's <code class="i">dist</code> folder (Chrome → <code class="i">chrome://extensions</code> → Developer mode → Load unpacked).</li>
+    <li>Click the extension icon → <b>Open controller</b>, sign in (click <b>Allow</b> if Chrome asks for access to the server).</li>
+    <li>Choose <b>View only</b> or <b>Full control</b> (or <b>Custom</b>) and click <b>Connect</b> on the device. If the server was asleep, wait up to a minute; the device list refreshes by itself.</li>
+    <li><b>Attended device:</b> the agent's dashboard opens by itself on that PC with a request. The person there presses <b>Allow</b>, <b>View only</b> or <b>Reject</b>. <b>Unattended device:</b> type the PIN in the yellow bar on the controller.</li>
+    <li>Use <b>Full screen</b>, the audio / keyboard / mouse toggles, and <b>Disconnect</b> in the session toolbar. The top bar shows latency and frame rate.</li>
+  </ol>
+
+  <h2 id="ondemand">Run the server only when you need it</h2>
+  <p>The agents reconnect by themselves whenever the server becomes available, so the server does not have to be running all the time. You have two ways:</p>
+  <table>
+    <tr><th>Option</th><th>What happens</th></tr>
+    <tr><td><b>Render free (automatic)</b></td><td>Render puts the service to sleep after about 15 idle minutes and wakes it on the next request. You do nothing. Agents keep a light connection open, so it may stay awake while a PC is on. That is fine on the free tier. To make agents poll less while the server sleeps, start them with <code class="i">PRC_RECONNECT_MAX_SECS=300</code> (default 30).</td></tr>
+    <tr><td><b>Start it yourself</b></td><td>Run the server only while you use it, on a PC in your home network, with <code class="i">scripts\start-server.ps1</code> (see the multi-device guide), and close it afterwards. The agents on that network reconnect within about 30 seconds of it starting. This option works on one network only.</td></tr>
+  </table>
+  <div class="note">Video, audio and input travel directly between the two devices, so an active session does not load the server. The server is only used to set a session up. For safety the agent <b>ends the session if its connection to the server drops</b> (so a server restart or sleep ends a running session).</div>
+
+  <h2 id="turn">TURN: only if connections across networks fail</h2>
+  <p>The free public STUN server is already configured and works for many home networks. If the controller shows <code class="i">WebRTC: failed</code> when the two devices are on different networks, add a TURN relay. Free ways:</p>
+  <ul>
+    <li><b>Hosted free tier</b> — services such as Metered's free "Open Relay" give you a TURN URL, a username and a credential. In Render → your service → <b>Environment</b>, set <code class="i">PRC_TURN_URLS</code> (comma-separated), <code class="i">PRC_TURN_USERNAME</code> and <code class="i">PRC_TURN_CREDENTIAL</code>, then redeploy. Check the provider's current free limits.</li>
+    <li><b>Run your own open-source coturn</b> on any always-on machine that you can reach from the internet (for example a free-tier cloud VM, or a home PC with ports 3478 and 49160–49200 forwarded). Use <code class="i">deploy/coturn-only.yml</code>, and set <code class="i">PRC_TURN_URLS=turn:YOUR_HOST:3478</code> and <code class="i">PRC_TURN_SECRET</code> (the same secret) on Render.</li>
+  </ul>
+  <p>The server hands out short-lived TURN credentials to authenticated controllers and agents only (<code class="i">GET /ice</code>).</p>
+
+  <h2>Security checklist</h2>
+  <ul>
+    <li>Use a long, unique owner password that you have never pasted anywhere else. Use a different long PIN for unattended mode.</li>
+    <li>Keep the GitHub repo private. Keep the Atlas connection string and <code class="i">PRC_TOKEN_KEY</code> in Render's environment only.</li>
+    <li>Only enable unattended mode on devices you control and trust, and disable it when you do not need it.</li>
+    <li>Revoke devices you stop using (<code class="i">POST /devices/ID/revoke</code>, see the multi-device guide, part E).</li>
+    <li>Anyone with the owner password can request sessions. The PIN and the 5-attempt lockout protect unattended devices if the password or the server is ever exposed, but there is no second login factor yet.</li>
+  </ul>
+
+  <h2 id="t">Troubleshooting</h2>
+  <table>
+    <tr><th>Symptom</th><th>Fix</th></tr>
+    <tr><td>"Failed to fetch" right after idle time</td><td>The free server is waking. Wait a minute and retry.</td></tr>
+    <tr><td>Render deploy fails or the service restarts</td><td>Open the Render logs. A common cause is a wrong <code class="i">PRC_MONGODB_URI</code> (bad password, or Network Access not set to allow Render).</td></tr>
+    <tr><td>Registered devices vanish after a restart</td><td><code class="i">PRC_MONGODB_URI</code> is not set, so it is using temporary local files. Set it and register again.</td></tr>
+    <tr><td>Device shows Offline</td><td>The agent is not running, or it is still retrying while the server wakes. Wait up to 30 seconds, then click Refresh devices.</td></tr>
+    <tr><td>"WebRTC: failed" across different networks</td><td>Add a TURN relay (above) and make sure the agent's firewall rule exists.</td></tr>
+    <tr><td>PIN rejected / "locked_out"</td><td>Check the PIN. After five wrong attempts unattended access is locked for 15 minutes (restart the agent to clear it).</td></tr>
+    <tr><td>Login says "rate_limited"</td><td>More than 5 login attempts in a minute from the same address. Wait a minute.</td></tr>
+  </table>
+</main>
+
+<script>
+  const urlInput = document.getElementById('url');
+  const targets = [...document.querySelectorAll('pre code, code.i')];
+  targets.forEach(el => el.dataset.orig = el.textContent);
+  function apply() {
+    const v = urlInput.value.trim().replace(/\/+$/, '') || 'SERVER_URL';
+    targets.forEach(el => { el.textContent = el.dataset.orig.replace(/SERVER_URL/g, v); });
+    try { localStorage.setItem('prc-render-url', urlInput.value.trim()); } catch (e) {}
+  }
+  try { urlInput.value = localStorage.getItem('prc-render-url') || ''; } catch (e) {}
+  urlInput.addEventListener('input', apply);
+  apply();
+  document.querySelectorAll('pre').forEach(pre => {
+    const b = document.createElement('button');
+    b.textContent = 'Copy';
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pre.querySelector('code').textContent); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Select + Ctrl+C'; }
+      setTimeout(() => b.textContent = 'Copy', 1500);
+    });
+    pre.appendChild(b);
+  });
+</script>
+</body>
+</html>
