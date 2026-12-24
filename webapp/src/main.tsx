@@ -5,6 +5,7 @@ import {
   AuthError, createEnrollCode, keyName, listDevices, login, pairingString, RemoteSession, revokeDevice,
   type AudioSource, type DeviceRow, type DisplayInfo, type UiState, type Want,
 } from "./services/controller";
+import { SessionSidebar, type SidebarMode } from "./SessionSidebar";
 import "./styles.css";
 
 // Served by the private server itself, so by default it controls devices on the very server that
@@ -91,11 +92,20 @@ function App() {
   const [micOn, setMicOn] = useState(true);
   const [kbOn, setKbOn] = useState(false);
   const [ctlOn, setCtlOn] = useState(false);
-  const [textToSend, setTextToSend] = useState("");
+  const [fit, setFit] = useState(true);
+  const [recording, setRecording] = useState(false);
+  const [sidebar, setSidebarState] = useState<SidebarMode>(() => {
+    try { return (localStorage.getItem("sidebar") as SidebarMode | null) ?? "open"; } catch { return "open"; }
+  });
+  function setSidebar(m: SidebarMode) {
+    setSidebarState(m);
+    try { localStorage.setItem("sidebar", m); } catch { /* ignore */ }
+  }
 
   const session = useRef<RemoteSession | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
   const displayRef = useRef<DisplayInfo | null>(null);
   const lastMove = useRef(0);
   const frames = useRef(0);
@@ -298,16 +308,58 @@ function App() {
       session.current?.sendControl({ type: down ? "key_down" : "key_up", key: name });
     }
   }
-  function sendText() {
-    if (!canKb || !textToSend) return;
-    session.current?.sendControl({ type: "text_input", text: textToSend.slice(0, 256) });
-    setTextToSend("");
+  function sendText(text: string) {
+    if (!canKb) return;
+    text.split(/\r?\n/).forEach((line, n) => {
+      if (n > 0) session.current?.sendControl({ type: "key_press", key: "ENTER" });
+      const chars = Array.from(line);
+      for (let at = 0; at < chars.length; at += 256) {
+        session.current?.sendControl({ type: "text_input", text: chars.slice(at, at + 256).join("") });
+      }
+    });
+    canvas.current?.focus();
   }
-  const toggle = (on: boolean, set: (v: boolean) => void, allowed: boolean, label: string) => (
-    <span className={"tog" + (on && allowed ? " on" : "") + (allowed ? "" : " disabled")} onClick={() => allowed && set(!on)} title={allowed ? "" : "Not granted for this session"}>
-      {label}
-    </span>
-  );
+  function sendCombo(keys: string[]) {
+    if (!canKb) return;
+    const held = keys.slice(0, -1);
+    held.forEach((key) => session.current?.sendControl({ type: "key_down", key }));
+    session.current?.sendControl({ type: "key_press", key: keys[keys.length - 1] });
+    [...held].reverse().forEach((key) => session.current?.sendControl({ type: "key_up", key }));
+    canvas.current?.focus();
+  }
+  // Switching away mid-shortcut (Alt+Tab) would otherwise leave the modifier held on the device.
+  useEffect(() => {
+    if (!tabActive && connected && canKb) {
+      ["SHIFT", "CONTROL", "ALT", "META"].forEach((key) => session.current?.sendControl({ type: "key_up", key }));
+    }
+  }, [tabActive]);
+
+  function save(blob: Blob, ext: string) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${deviceName}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  }
+  function screenshot() {
+    canvas.current?.toBlob((b) => b && save(b, "png"), "image/png");
+  }
+  function toggleRecording() {
+    if (recorder.current) { recorder.current.stop(); return; }
+    if (!canvas.current) return;
+    const chunks: Blob[] = [];
+    const rec = new MediaRecorder(canvas.current.captureStream(30), { mimeType: "video/webm", videoBitsPerSecond: 8_000_000 });
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => { recorder.current = null; setRecording(false); if (chunks.length) save(new Blob(chunks, { type: "video/webm" }), "webm"); };
+    rec.start(1000);
+    recorder.current = rec;
+    setRecording(true);
+  }
+  useEffect(() => { if (!connected) recorder.current?.stop(); }, [connected]);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void viewport.current?.requestFullscreen();
+  }
 
   // ---------------------------------------------------------------- screens
   const topbar = (
@@ -349,73 +401,51 @@ function App() {
 
   if (busy) {
     const shown = state === "CONNECTED" ? "Connected" : state === "AWAITING_AUTHORIZATION" ? "Waiting for approval" : state === "CONNECTING" ? "Connecting" : "Disconnecting";
+    const size = !display ? { display: "none" }
+      : fit ? { width: `min(100vw, calc(100vh * ${display.width / display.height}))` }
+      : { width: display.width / window.devicePixelRatio };
     return (
-      <>
-        {topbar}
-        <div className="container wide">
-          <div className="session">
-            <div className="bar">
-              <b>{deviceName}</b>
-              <span className={"pill " + state}>{shown}</span>
-              {connected && canMouse && !tabActive && <span className="pill off">Mouse paused: click this tab</span>}
-              {connected && <span className="mut">{rtt !== null ? `${rtt} ms` : "…"} · {fps} fps</span>}
-              <span className="spacer" />
-              {toggle(audioOn, setAudioOn, grants.audio, "🔊 System audio")}
-              {toggle(micOn, setMicOn, grants.microphone, "🎤 Mic")}
-              {toggle(kbOn, setKbOn, grants.keyboard, "⌨ Keyboard")}
-              {toggle(ctlOn, setCtlOn, grants.mouse, "🖱 Mouse")}
-              <button className="btn sm" onClick={() => stage.current?.requestFullscreen?.()} disabled={!display}>⛶ Full screen</button>
-              <button className="btn sm danger" onClick={() => session.current?.end()}>Disconnect</button>
-            </div>
-            {locked && (
-              <div className="lock">
-                <b>Unattended session is locked.</b> Enter this device's PIN to start.
-                <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" autoFocus
-                  onKeyDown={(e) => e.key === "Enter" && session.current?.unlock(pin)} />
-                <button className="btn sm primary" onClick={() => session.current?.unlock(pin)}>Unlock</button>
-              </div>
-            )}
-            <div className="stage" ref={stage}>
-              <canvas
-                ref={canvas} tabIndex={0}
-                style={{ cursor: canMouse ? "crosshair" : "default", display: display ? "block" : "none" }}
-                onMouseMove={onMouseMove}
-                onMouseDown={(e) => onMouse(e, "mouse_down")}
-                onMouseUp={(e) => onMouse(e, "mouse_up")}
-                onContextMenu={(e) => e.preventDefault()}
-                onKeyDown={(e) => onKey(e, true)}
-                onKeyUp={(e) => onKey(e, false)}
-              />
-              {!display && (
-                <div className="overlay">
-                  {locked ? "Locked — enter the PIN above."
-                    : connected ? "Waiting for the screen…"
-                    : state === "AWAITING_AUTHORIZATION" ? `Waiting for someone at "${deviceName}" to approve the request.`
-                    : "Connecting…"}
-                </div>
-              )}
-            </div>
-            <div className="bar bottom">
-              {canKb && (
-                <>
-                  <input type="text" value={textToSend} onChange={(e) => setTextToSend(e.target.value)} placeholder="Type text to send to the device"
-                    onKeyDown={(e) => e.key === "Enter" && sendText()} style={{ flex: 1, minWidth: 180, padding: "7px 10px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--bg)" }} />
-                  <button className="btn sm" onClick={sendText}>Send</button>
-                </>
-              )}
-              {display && display.displays.length > 1 && (
-                <select value={display.selected} onChange={(e) => session.current?.sendControl({ type: "select_display", index: Number(e.target.value) })}>
-                  {display.displays.map((d) => (
-                    <option key={d.index} value={d.index}>Display {d.index + 1}{d.index === 0 ? " (control)" : " (view only)"}</option>
-                  ))}
-                </select>
-              )}
-              <span className="mut">{Object.values(audioNote).filter(Boolean).join(" · ") || "Click the screen to focus it for keyboard input."}</span>
-            </div>
-          </div>
-          <details className="log"><summary className="mut">Connection log</summary><pre>{log.join("\n")}</pre></details>
+      <div className="remote" ref={viewport}>
+        <div className={"remote-stage" + (fit ? "" : " actual")}>
+          <canvas
+            ref={canvas} tabIndex={0}
+            style={{ cursor: canMouse ? "crosshair" : "default", ...size }}
+            onMouseMove={onMouseMove}
+            onMouseDown={(e) => onMouse(e, "mouse_down")}
+            onMouseUp={(e) => onMouse(e, "mouse_up")}
+            onContextMenu={(e) => e.preventDefault()}
+            onKeyDown={(e) => onKey(e, true)}
+            onKeyUp={(e) => onKey(e, false)}
+          />
         </div>
-      </>
+        {!display && !locked && (
+          <div className="overlay">
+            {connected ? "Waiting for the screen…"
+              : state === "AWAITING_AUTHORIZATION" ? `Waiting for someone at "${deviceName}" to approve the request.`
+              : "Connecting…"}
+          </div>
+        )}
+        {locked && (
+          <div className="remote-lock card">
+            <b>Enter the PIN for {deviceName}</b>
+            <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" autoFocus
+              onKeyDown={(e) => e.key === "Enter" && session.current?.unlock(pin)} />
+            <button className="btn primary" onClick={() => session.current?.unlock(pin)}>Unlock</button>
+          </div>
+        )}
+        {connected && canMouse && !tabActive && <div className="remote-toast">Mouse paused: click this tab</div>}
+        <SessionSidebar
+          mode={sidebar} setMode={setSidebar} deviceName={deviceName} status={shown} statusClass={state} connected={connected}
+          rtt={rtt} fps={fps} grants={grants}
+          on={{ audio: audioOn, microphone: micOn, keyboard: kbOn, mouse: ctlOn }}
+          setOn={(k, v) => ({ audio: setAudioOn, microphone: setMicOn, keyboard: setKbOn, mouse: setCtlOn })[k](v)}
+          display={display} selectDisplay={(index) => session.current?.sendControl({ type: "select_display", index })}
+          recording={recording} toggleRecording={toggleRecording} screenshot={screenshot}
+          fit={fit} setFit={setFit} toggleFullscreen={toggleFullscreen}
+          sendCombo={sendCombo} sendText={sendText} end={() => session.current?.end()}
+          note={Object.values(audioNote).filter(Boolean).join(" · ")} log={log}
+        />
+      </div>
     );
   }
 
