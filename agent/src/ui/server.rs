@@ -140,6 +140,7 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
                     "platform": std::env::consts::OS,
                     "deviceId": cfg.device_id,
                     "deviceName": device::device_name(),
+                    "version": env!("CARGO_PKG_VERSION"),
                     "registered": cfg.registered,
                     "serverUrl": cfg.server_url,
                     "unattended": cfg.unattended && cfg.pin_hash.is_some(),

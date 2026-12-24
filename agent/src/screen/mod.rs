@@ -14,7 +14,8 @@ const FPS: u64 = 30;
 const MAX_WIDTH: usize = 1920;
 pub const MAX_QUALITY: u8 = 85;
 pub const MIN_QUALITY: u8 = 45;
-/// Once the screen has been still this long, a frame sent at reduced quality is re-sent sharp.
+const STILL_QUALITY: u8 = 95;
+/// Once the screen has been still this long, the last frame is re-sent at STILL_QUALITY.
 const SHARPEN_AFTER: Duration = Duration::from_millis(250);
 
 pub enum CaptureMsg {
@@ -167,7 +168,7 @@ pub fn spawn(ctl: Arc<SessionCtl>, tx: Sender<CaptureMsg>, quality: Arc<AtomicU8
 
             let interval = Duration::from_millis(1000 / FPS);
             let mut next = Instant::now();
-            // Last frame sent below full quality, and when.
+            // Last moving frame, and when it was sent.
             let mut blurry: Option<(Vec<u8>, usize, usize, Instant)> = None;
             loop {
                 if ctl.is_stopped() || tx.is_closed() {
@@ -196,12 +197,12 @@ pub fn spawn(ctl: Arc<SessionCtl>, tx: Sender<CaptureMsg>, quality: Arc<AtomicU8
                                 return; // channel gone: session over
                             }
                         }
-                        blurry = (q < MAX_QUALITY).then(|| (px, ow, oh, Instant::now()));
+                        blurry = Some((px, ow, oh, Instant::now()));
                     }
                     Err(e) if e.kind() == WouldBlock => {
                         if blurry.as_ref().is_some_and(|b| b.3.elapsed() >= SHARPEN_AFTER) {
                             let (px, ow, oh, _) = blurry.take().unwrap();
-                            if let Some(jpeg) = encode_jpeg(&px, ow, oh, MAX_QUALITY, threads) {
+                            if let Some(jpeg) = encode_jpeg(&px, ow, oh, STILL_QUALITY, threads) {
                                 if tx.blocking_send(CaptureMsg::Frame(jpeg)).is_err() {
                                     return;
                                 }

@@ -108,6 +108,7 @@
     <div class="muted" id="home-msg"></div>
     <p style="margin:12px 0 4px"><span class="muted">Device ID</span><br><code id="devid"></code></p>
     <p style="margin:8px 0 0"><span class="muted">Server</span><br><code id="srv"></code></p>
+    <p style="margin:8px 0 0"><span class="muted">App version</span><br><code id="ver"></code></p>
     <div class="err" id="link-err" hidden></div>
   </section>
 
@@ -205,6 +206,7 @@ function render() {
   if (s.registered) {
     $("devid").textContent = s.deviceId;
     $("srv").textContent = s.serverUrl || "";
+    $("ver").textContent = s.version;
     $("home-msg").textContent = s.session ? "Someone is connected to this device right now."
       : s.link === "online" ? "Online and ready. Nobody is connected to this device right now."
       : s.link === "connecting" ? "Connecting to your server… (a free server may take about a minute to wake up)"

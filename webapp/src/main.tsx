@@ -505,7 +505,7 @@ function App() {
                   <div className="dev" key={d.deviceId}>
                     <div className="dev-top">
                       <div className="dev-icon">🖥</div>
-                      <div><b title={d.name}>{d.name}</b><div className="mut">{d.deviceId.slice(0, 8)}…</div></div>
+                      <div><b title={d.name}>{d.name}</b><div className="mut">{d.online ? (d.version ? `Version ${d.version}` : "Old version") : `${d.deviceId.slice(0, 8)}…`}</div></div>
                       <span className={"pill " + (d.inSession ? "CONNECTED" : d.online ? "on" : "off")}>{d.inSession ? "Connected" : d.online ? "Online" : "Offline"}</span>
                     </div>
                     <div className="dev-actions">
@@ -535,7 +535,7 @@ function App() {
               </div>
             )}
             <ol className="steps">
-              <li><b>On the PC you want to control</b>, run the downloaded installer (unzip it, then run <code>Install.bat</code>) — or install the agent any other way.</li>
+              <li><b>On the PC you want to control</b>, open the downloaded setup file. It installs the app and keeps it running in the background.</li>
               {openRegistration ? <li>That's it — it registers itself with your server automatically and shows up under <b>Devices</b> within a few seconds, with its Device ID shown on its own dashboard (<code>http://127.0.0.1:47820</code> on that PC).</li>
                 : <li>Generate a pairing code below, then paste it into <b>Pairing code</b> on that PC's dashboard (<code>http://127.0.0.1:47820</code>) and press <b>Register this device</b>.</li>}
             </ol>

@@ -4,7 +4,8 @@
 //! (http://127.0.0.1:47820/) to pair the device, answer access requests, end sessions and change settings.
 //!
 //! Command line (optional, for power users and scripts):
-//!   erc-agent run      start the agent (default)
+//!   erc-agent          start in the background and open the dashboard (Windows)
+//!   erc-agent run      start the agent in this console
 //!   erc-agent status   print Device ID/status JSON and exit
 //!   erc-agent register --server URL --code CODE [--name NAME]
 //!   erc-agent unattended enable|disable|status
@@ -19,6 +20,8 @@ mod device;
 mod input;
 mod network;
 mod screen;
+#[cfg(windows)]
+mod setup;
 mod ui;
 #[path = "webrtc/mod.rs"]
 mod peer; // named `peer` to avoid clashing with the `webrtc` crate
@@ -56,6 +59,14 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if args.is_empty() {
+        let exe = std::env::current_exe().unwrap_or_default();
+        if setup::is_setup_file(&exe) {
+            return setup::run_installer(&exe);
+        }
+        return setup::start_in_background().unwrap_or_else(|e| fatal(&e));
+    }
     let cmd = args.first().cloned().unwrap_or_else(|| "run".into());
     let dir = config::default_config_dir().unwrap_or_else(|e| fatal(&e.to_string()));
     let cfg = config::load_or_create(&dir).unwrap_or_else(|e| fatal(&e.to_string()));

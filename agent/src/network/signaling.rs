@@ -298,7 +298,7 @@ async fn connect_once(
         }
         let _ = sink.close().await;
     });
-    tx.send(json!({ "type": "auth", "token": token }).to_string())?;
+    tx.send(json!({ "type": "auth", "token": token, "version": env!("CARGO_PKG_VERSION") }).to_string())?;
 
     let mut ctx = Ctx {
         tx,

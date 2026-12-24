@@ -273,6 +273,18 @@ test("allow: both sides CONNECTED, signaling relays both ways", async () => {
   assert.equal(await list(), false);
 });
 
+test("device list shows the version a device reports", async () => {
+  const s = await start();
+  const owner = await login(s);
+  const d = await registerDevice(s, owner);
+  const agent = await Client.open(s.ws);
+  agent.send({ type: "auth", token: d.token, version: "0.5.0" });
+  await agent.next("auth_ok");
+  const r = (await (await fetch(s.http + "/devices", { headers: { Authorization: "Bearer " + owner } })).json()) as any;
+  assert.equal(r.devices[0].version, "0.5.0");
+  await s.app.close();
+});
+
 test("signaling is blocked before authorization", async () => {
   const s = await track();
   const { agent, ctl, sessionId } = await connectedPair(s);

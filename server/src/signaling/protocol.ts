@@ -10,7 +10,7 @@ export interface Want {
 
 export type ClientMsg =
   | { type: "ping" }
-  | { type: "auth"; token: string }
+  | { type: "auth"; token: string; version?: string }
   | { type: "session_request"; deviceId: string; want: Want; controllerLabel: string }
   | { type: "authorization_response"; sessionId: string; allow: boolean }
   | { type: "session_end"; sessionId: string }
@@ -33,7 +33,7 @@ export function parseMsg(raw: string): ClientMsg {
       return { type: "ping" };
     case "auth":
       if (typeof m.token !== "string") break;
-      return { type: "auth", token: m.token };
+      return { type: "auth", token: m.token, version: typeof m.version === "string" ? m.version.slice(0, 16) : undefined };
     case "session_request": {
       if (!isUuid(m.deviceId) || !isObj(m.want)) break;
       const w = m.want;

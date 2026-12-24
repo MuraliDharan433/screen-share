@@ -14,6 +14,7 @@ interface Conn {
   ws: WebSocket;
   role?: "owner" | "device";
   deviceId?: string;
+  version?: string;
   limiter: RateLimiter;
   timers: NodeJS.Timeout[];
 }
@@ -48,6 +49,7 @@ export class Hub {
   }
 
   isOnline = (deviceId: string) => this.devices.has(deviceId);
+  versionOf = (deviceId: string) => this.devices.get(deviceId)?.version;
   inSession = (deviceId: string) => this.sessions.activeForDevice(deviceId)?.state === "CONNECTED";
 
   attach(server: http.Server) {
@@ -115,6 +117,7 @@ export class Hub {
     if (m.type === "ping") return this.reply(c, { type: "pong" }); // keepalive (also wakes idle hosts)
     if (!c.role) {
       if (m.type !== "auth") return this.reply(c, { type: "error", code: "auth_required" });
+      c.version = m.version;
       return this.authenticate(c, m.token);
     }
     const err = (code: string) => this.reply(c, { type: "error", code, requestType: m.type });
@@ -161,7 +164,7 @@ export class Hub {
       const old = this.devices.get(claims.sub);
       this.devices.set(claims.sub, c);
       if (old) old.ws.close(4002, "replaced");
-      this.audit.log("device_online", { deviceId: claims.sub });
+      this.audit.log("device_online", { deviceId: claims.sub, version: c.version });
     } else {
       this.controllers.set(c.id, c);
     }

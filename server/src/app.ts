@@ -204,7 +204,7 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
 
     if (m === "GET" && path === "/devices") {
       requireOwner(req);
-      return send(res, 200, { devices: registry.list(hub.isOnline).map((d) => ({ ...d, inSession: hub.inSession(d.deviceId) })) });
+      return send(res, 200, { devices: registry.list(hub.isOnline).map((d) => ({ ...d, inSession: hub.inSession(d.deviceId), version: hub.versionOf(d.deviceId) })) });
     }
 
     const rev = /^\/devices\/([^/]+)\/revoke$/.exec(path);

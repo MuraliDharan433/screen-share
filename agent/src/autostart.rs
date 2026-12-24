@@ -23,8 +23,20 @@ pub fn is_enabled() -> bool {
 
 #[cfg(windows)]
 pub fn set(enabled: bool) -> Result<(), String> {
-    let out = if enabled {
-        let value = format!("\"{}\" run --background", exe_path()?);
+    write(enabled.then(exe_path).transpose()?)
+}
+
+/// Start the given copy of the program at login.
+#[cfg(windows)]
+pub fn set_for(exe: &str) -> Result<(), String> {
+    write(Some(exe.to_string()))
+}
+
+#[cfg(windows)]
+fn write(exe: Option<String>) -> Result<(), String> {
+    let enabled = exe.is_some();
+    let out = if let Some(exe) = exe {
+        let value = format!("\"{exe}\" run --background");
         reg(&["add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &value, "/f"])
     } else {
         reg(&["delete", RUN_KEY, "/v", VALUE_NAME, "/f"])

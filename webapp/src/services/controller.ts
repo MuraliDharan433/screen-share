@@ -11,6 +11,8 @@ export interface DeviceRow {
   name: string;
   online: boolean;
   inSession: boolean;
+  /** Undefined when offline or older than 0.5.0. */
+  version?: string;
   revoked: boolean;
 }
 
