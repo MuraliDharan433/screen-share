@@ -210,6 +210,7 @@ fn run(cfg: config::Config, dir: PathBuf, args: &[String]) {
     // Per-run secret the dashboard page needs to call the local API (see ui/server.rs).
     let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
 
+    let link_dir = dir.clone();
     ui::server::spawn(
         server,
         ui::server::Ctx {
@@ -248,7 +249,7 @@ fn run(cfg: config::Config, dir: PathBuf, args: &[String]) {
     });
 
     rt.block_on(network::signaling::run_forever(
-        network::signaling::Env { cfg: shared_cfg, state, ui: ui_state, dashboard },
+        network::signaling::Env { dir: link_dir, cfg: shared_cfg, state, ui: ui_state, dashboard },
         srx,
         cmd_rx,
     ));

@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     All,
+    /// Allow, and do not ask again for the same permissions.
+    Always,
     View,
     Reject,
 }
@@ -23,6 +25,7 @@ impl Mode {
     pub fn parse(s: &str) -> Mode {
         match s.trim().to_ascii_lowercase().as_str() {
             "y" | "yes" | "all" => Mode::All,
+            "always" => Mode::Always,
             "v" | "view" => Mode::View,
             _ => Mode::Reject,
         }
@@ -137,6 +140,7 @@ mod tests {
     #[test]
     fn mode_parsing() {
         assert_eq!(Mode::parse("y"), Mode::All);
+        assert_eq!(Mode::parse("always"), Mode::Always);
         assert_eq!(Mode::parse(" YES\n"), Mode::All);
         assert_eq!(Mode::parse("all"), Mode::All);
         assert_eq!(Mode::parse("v"), Mode::View);

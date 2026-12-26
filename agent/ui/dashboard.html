@@ -60,9 +60,11 @@
     <div class="chips" id="req-chips"></div>
     <div class="row">
       <button class="good" id="allow-all">Allow</button>
+      <button class="primary" id="allow-always">Always allow</button>
       <button id="allow-view">View only</button>
       <button class="danger" id="reject">Reject</button>
     </div>
+    <p class="muted" style="margin-bottom:0"><b>Allow</b> is for this time only. <b>Always allow</b> stops asking: anyone who signs in with the owner password can then connect at any time, even when nobody is here. You can turn it off under Settings.</p>
     <p class="muted" style="margin-bottom:0">"View only" shares the screen and audio but blocks the keyboard and mouse. If you did not expect this, press Reject.</p>
   </section>
 
@@ -117,6 +119,10 @@
     <div class="toggle">
       <div><b>Start when I sign in</b><div class="muted">Keeps this device available without opening anything.</div></div>
       <input type="checkbox" id="autostart">
+    </div>
+    <div class="toggle" id="always-row" hidden>
+      <div><b>Always allow is on</b><div class="muted">Connections start without asking here. Allowed: <span id="always-what"></span>.</div></div>
+      <button id="always-off">Ask me every time</button>
     </div>
     <div class="toggle" style="align-items:flex-start">
       <div style="flex:1">
@@ -214,6 +220,8 @@ function render() {
     $("link-err").hidden = !s.linkError || s.link === "online";
     $("link-err").textContent = s.linkError || "";
     if (document.activeElement !== $("autostart")) $("autostart").checked = s.autostart;
+    $("always-row").hidden = !s.alwaysAllow;
+    $("always-what").textContent = (s.alwaysAllow || []).join(", ");
     if (!pinOpen) $("unatt").checked = s.unattended;
   }
 }
@@ -251,6 +259,8 @@ $("register").onclick = async () => {
 
 const respond = (mode) => api("/api/respond", { mode }).then(poll);
 $("allow-all").onclick = () => respond("all");
+$("allow-always").onclick = () => respond("always");
+$("always-off").onclick = () => api("/api/always-allow/off", {}).then(poll).catch((x) => alert(x.message));
 $("allow-view").onclick = () => respond("view");
 $("reject").onclick = () => respond("reject");
 $("end").onclick = () => api("/api/end", {}).then(poll);

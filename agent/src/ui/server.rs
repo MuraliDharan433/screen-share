@@ -144,6 +144,7 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
                     "registered": cfg.registered,
                     "serverUrl": cfg.server_url,
                     "unattended": cfg.unattended && cfg.pin_hash.is_some(),
+                    "alwaysAllow": cfg.always_allow.map(|g| g.names()),
                     "autostart": autostart::is_enabled(),
                     "link": ui.link,
                     "linkError": ui.link_error,
@@ -201,6 +202,15 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
                 Err(e) => err(500, &e.to_string()),
             }
         }
+        // Only turning it off is possible here; it is turned on by answering a real request.
+        (Method::Post, "/api/always-allow/off") => {
+            let mut cfg = ctx.cfg.lock().unwrap();
+            cfg.always_allow = None;
+            match config::save(&ctx.dir, &cfg) {
+                Ok(()) => json_resp(200, json!({ "ok": true })),
+                Err(e) => err(500, &e.to_string()),
+            }
+        }
         (Method::Post, "/api/autostart") => match autostart::set(v["enable"].as_bool() == Some(true)) {
             Ok(()) => json_resp(200, json!({ "ok": true })),
             Err(e) => err(400, &e),
@@ -215,6 +225,7 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
                 cfg.unattended = false;
                 cfg.pin_salt = None;
                 cfg.pin_hash = None;
+                cfg.always_allow = None;
                 if let Err(e) = config::save(&ctx.dir, &cfg) {
                     return err(500, &e.to_string());
                 }

@@ -56,7 +56,7 @@ pub fn device_name() -> String {
 }
 
 /// What the local user allowed for one session.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Grants {
     pub screen: bool,
     pub audio: bool,
@@ -72,6 +72,14 @@ impl Grants {
     }
     pub fn view_only(self) -> Grants {
         Grants { keyboard: false, mouse: false, ..self }
+    }
+    /// True when `asked` wants nothing beyond what is granted here.
+    pub fn covers(&self, asked: &Grants) -> bool {
+        (self.screen || !asked.screen)
+            && (self.audio || !asked.audio)
+            && (self.microphone || !asked.microphone)
+            && (self.keyboard || !asked.keyboard)
+            && (self.mouse || !asked.mouse)
     }
     pub fn names(&self) -> Vec<&'static str> {
         let mut v = vec![];
@@ -210,6 +218,15 @@ pub mod perm {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn always_allow_never_covers_more_than_was_approved() {
+        let approved = Grants { screen: true, audio: true, keyboard: true, mouse: true, microphone: false };
+        assert!(approved.covers(&approved));
+        assert!(approved.covers(&approved.view_only()));
+        assert!(!approved.covers(&Grants { microphone: true, ..approved }));
+        assert!(!approved.view_only().covers(&approved));
+    }
 
     #[test]
     fn only_connected_accepts_control() {

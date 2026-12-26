@@ -1,6 +1,7 @@
 //! Local configuration: persisted Device ID.
 //! The Device ID is a random UUID v4. It is NOT derived from hardware identifiers.
 
+use crate::device::Grants;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Write};
@@ -25,11 +26,15 @@ pub struct Config {
     pub pin_salt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_hash: Option<String>,
+    /// Set when the local user answered a request with "Always allow": later requests that ask for
+    /// nothing more than this start without a prompt. Turned off in the dashboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_allow: Option<Grants>,
 }
 
 impl Config {
     pub fn new(device_id: String) -> Self {
-        Config { device_id, registered: false, server_url: None, device_secret: None, unattended: false, pin_salt: None, pin_hash: None }
+        Config { device_id, registered: false, server_url: None, device_secret: None, unattended: false, pin_salt: None, pin_hash: None, always_allow: None }
     }
 }
 

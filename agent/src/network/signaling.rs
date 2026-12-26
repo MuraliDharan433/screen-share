@@ -1,11 +1,11 @@
 //! Server link: authenticates, receives authorization requests, runs signaling and the WebRTC peer.
 //!
-//! Requests are answered from the local dashboard (Allow / View only / Reject / End) or, as a fallback,
+//! Requests are answered from the local dashboard (Allow / Always allow / View only / Reject / End) or, as a fallback,
 //! from this console (`y` / `v` / anything else; Enter during a session ends it).
 //! Unattended mode (opt-in, PIN-protected) skips the prompt but keeps the session locked until the PIN is verified.
 
 use crate::auth::{self, pin};
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::device::{Grants, SessionCtl, SessionState, Shared};
 use crate::peer;
 use crate::ui::{self, Mode, PendingInfo, SessionInfo, UiCommand, UiShared};
@@ -22,6 +22,7 @@ pub type SharedCfg = Arc<Mutex<Config>>;
 
 /// Everything the link needs from the rest of the agent.
 pub struct Env {
+    pub dir: std::path::PathBuf,
     pub cfg: SharedCfg,
     pub state: Shared,
     pub ui: UiShared,
@@ -70,6 +71,7 @@ pub async fn run_forever(env: Env, mut stdin: UnboundedReceiver<String>, mut cmd
 }
 
 struct Ctx {
+    dir: std::path::PathBuf,
     tx: UnboundedSender<String>,
     state: Shared,
     cfg: SharedCfg,
@@ -184,6 +186,18 @@ impl Ctx {
             return;
         }
 
+        // "Always allow" was chosen on this device before. Asking for more than was approved prompts again.
+        let always = self.cfg.lock().unwrap().always_allow;
+        if always.is_some_and(|g| g.covers(&requested)) {
+            println!("\nRequest from {label} allowed automatically (\"Always allow\" is on): {}", requested.names().join(", "));
+            self.label = label;
+            self.grants = requested;
+            self.active = Some(sid.to_string());
+            set(&self.state, SessionState::AwaitingAuthorization);
+            self.send(json!({ "type": "authorization_response", "sessionId": sid, "allow": true }));
+            return;
+        }
+
         println!("\nRemote access request\n  Controller: {label}\n  Requested:  {}", requested.names().join(", "));
         println!("Answer in the dashboard ({}), or type here: y = allow all | v = view only | anything else = reject", self.dashboard);
         self.requested = requested;
@@ -245,10 +259,17 @@ impl Ctx {
         self.ui.lock().unwrap().pending = None;
         let allow = mode != Mode::Reject;
         self.grants = match mode {
-            Mode::All => self.requested,
+            Mode::All | Mode::Always => self.requested,
             Mode::View => self.requested.view_only(),
             Mode::Reject => Grants::default(),
         };
+        if mode == Mode::Always {
+            let mut c = self.cfg.lock().unwrap();
+            c.always_allow = Some(self.requested);
+            if let Err(e) = config::save(&self.dir, &c) {
+                eprintln!("Could not save \"Always allow\": {e}");
+            }
+        }
         self.send(json!({ "type": "authorization_response", "sessionId": sid, "allow": allow }));
         if allow {
             self.active = Some(sid);
@@ -301,6 +322,7 @@ async fn connect_once(
     tx.send(json!({ "type": "auth", "token": token, "version": env!("CARGO_PKG_VERSION") }).to_string())?;
 
     let mut ctx = Ctx {
+        dir: env.dir.clone(),
         tx,
         state: env.state.clone(),
         cfg: env.cfg.clone(),
