@@ -7,10 +7,10 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("Administrators")) {
   throw "Run this in PowerShell as Administrator (right-click -> Run as administrator)."
 }
-if (-not $Ip) {
-  $Ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notmatch '^(127|169\.254)' -and $_.PrefixOrigin -ne 'WellKnown' } | Select-Object -First 1).IPAddress
-}
-Write-Host "Server IP: $Ip  (give this PC a fixed IP / DHCP reservation in your router so it never changes)"
+. (Join-Path $PSScriptRoot "lan-cert.ps1")
+if (-not $Ip) { $Ip = Get-LanIp }
+$name = Get-LanName
+Write-Host "Server name: $name  (address right now: $Ip)"
 
 $mkcertCmd = Get-Command mkcert -ErrorAction SilentlyContinue
 if (-not $mkcertCmd) {
@@ -31,7 +31,7 @@ if (-not $mkcertCmd) {
 & $mkcertCmd -install
 $certs = Join-Path $env:LOCALAPPDATA "EasyRemoteConnect\certs"
 New-Item -ItemType Directory -Force $certs | Out-Null
-& $mkcertCmd -cert-file (Join-Path $certs "server.pem") -key-file (Join-Path $certs "server-key.pem") $Ip localhost 127.0.0.1
+New-LanCert $mkcertCmd (Join-Path $certs "server.pem") (Join-Path $certs "server-key.pem") @($name, $Ip, "localhost", "127.0.0.1")
 
 @"
 `$env:PRC_HOST     = "0.0.0.0"
@@ -40,6 +40,7 @@ New-Item -ItemType Directory -Force $certs | Out-Null
 `$env:PRC_TLS_KEY  = "$certs\server-key.pem"
 "@ | Set-Content (Join-Path $root "server\server.config.ps1") -Encoding ascii
 
+Remove-NetFirewallRule -DisplayName "PRC Server" -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName "PRC Server" -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Any -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 # Files for the other devices.
@@ -48,9 +49,9 @@ New-Item -ItemType Directory -Force $client | Out-Null
 Copy-Item (Join-Path (& $mkcertCmd -CAROOT) "rootCA.pem") (Join-Path $client "rootCA.pem") -Force
 Copy-Item (Join-Path $PSScriptRoot "trust-lan-ca.ps1") $client -Force
 Set-Content (Join-Path $client "Trust-Server.bat") "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0trust-lan-ca.ps1`"`r`npause" -Encoding ascii
-Set-Content (Join-Path $client "SERVER-URL.txt") "https://${Ip}:$Port" -Encoding ascii
+Set-Content (Join-Path $client "SERVER-URL.txt") "https://${name}:$Port" -Encoding ascii
 
 Write-Host ""
-Write-Host "Done. Server URL for the controller:  https://${Ip}:$Port"
+Write-Host "Done. Server URL for the controller:  https://${name}:$Port"
 Write-Host "Copy the folder  $client  to every OTHER device and run Trust-Server.bat there (as Administrator)."
 Write-Host "Then start the server with Start.bat."

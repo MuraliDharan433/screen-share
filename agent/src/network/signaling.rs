@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{client_async_tls, tungstenite::Message};
 use webrtc::peer_connection::RTCPeerConnection;
 
 pub type SharedCfg = Arc<Mutex<Config>>;
@@ -287,7 +287,7 @@ async fn connect_once(
     let secret = cfg.device_secret.as_deref().ok_or_else(|| anyhow!("no device secret; pair this device first"))?;
     let token = auth::device_token(server, &cfg.device_id, secret).await?;
 
-    let (ws, _) = connect_async(auth::ws_url(server)?).await?;
+    let (ws, _) = client_async_tls(auth::ws_url(server)?, auth::connect_tcp(server).await?).await?;
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = unbounded_channel::<String>();
     let writer = tokio::spawn(async move {

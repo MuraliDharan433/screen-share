@@ -1,7 +1,7 @@
 //! One-file setup (Windows): when the program's file name contains "setup", opening it installs it for
 //! the current user, replaces any older copy and starts it in the background. No admin rights needed.
 
-use crate::{autostart, ui, DEFAULT_PORT};
+use crate::{autostart, config, ui, DEFAULT_PORT};
 use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -72,6 +72,23 @@ fn trust_server(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// A device that is already paired keeps its ID, credentials and PIN; only the LAN address is corrected.
+/// Limited to setups that carry the LAN server's certificate: any other server would not know this device.
+fn update_server(dir: &Path) -> Result<(), String> {
+    let (Some(server), Some(_)) = (option_env!("PRC_DEFAULT_SERVER"), CA_BASE64) else { return Ok(()) };
+    if !dir.join("config.json").exists() {
+        return Ok(());
+    }
+    let mut cfg = config::load_or_create(dir).map_err(|e| e.to_string())?;
+    let server = server.trim_end_matches('/');
+    if cfg.registered && cfg.server_url.as_deref() != Some(server) {
+        cfg.server_url = Some(server.to_string());
+        config::save(dir, &cfg).map_err(|e| e.to_string())?;
+        println!("Server address updated to {server}");
+    }
+    Ok(())
+}
+
 fn copy_over(from: &Path, to: &Path) -> Result<(), String> {
     let mut last = String::new();
     for _ in 0..25 {
@@ -102,6 +119,7 @@ fn install(me: &Path) -> Result<PathBuf, String> {
     if let Err(e) = trust_server(&dir) {
         println!("Note: the server's certificate was not added ({e}).");
     }
+    update_server(&config::default_config_dir().map_err(|e| e.to_string())?)?;
     autostart::set_for(&exe.to_string_lossy())?;
 
     println!("Starting it in the background...");

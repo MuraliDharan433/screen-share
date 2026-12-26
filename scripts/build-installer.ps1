@@ -7,7 +7,7 @@ $root = Split-Path -Parent $PSScriptRoot
 
 if ($ServerUrl) { $env:PRC_DEFAULT_SERVER = $ServerUrl }
 Remove-Item Env:PRC_CA_BASE64 -ErrorAction SilentlyContinue
-if ($ServerUrl -match "^https://(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)") {
+if ($ServerUrl -match "^https://(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:]+\.local\b)") {
   $mkcertExe = Join-Path $env:LOCALAPPDATA "EasyRemoteConnect\tools\mkcert.exe"
   $mkcertCmd = if (Test-Path $mkcertExe) { $mkcertExe } else { (Get-Command mkcert -ErrorAction SilentlyContinue).Source }
   if ($mkcertCmd) {

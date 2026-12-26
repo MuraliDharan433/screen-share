@@ -4,10 +4,51 @@ pub mod pin;
 
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::net::TcpStream;
+
+/// Addresses of a host, IPv4 first: a PC's network name also returns IPv6 addresses, which the LAN
+/// server does not listen on, and waiting for those to time out would stall every connection.
+async fn resolve(host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    let mut addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
+    addrs.sort_by_key(SocketAddr::is_ipv6);
+    Ok(addrs)
+}
+
+struct Ipv4First;
+
+impl Resolve for Ipv4First {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addrs = resolve(name.as_str(), 0).await?;
+            Ok(Box::new(addrs.into_iter()) as Addrs)
+        })
+    }
+}
 
 fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?)
+    Ok(reqwest::Client::builder().timeout(Duration::from_secs(10)).dns_resolver(Arc::new(Ipv4First)).build()?)
+}
+
+/// TCP connection to the server for the WebSocket.
+pub async fn connect_tcp(server: &str) -> Result<TcpStream> {
+    let url = reqwest::Url::parse(server)?;
+    let port = url.port_or_known_default().ok_or_else(|| anyhow!("server URL has no port"))?;
+    let mut last = anyhow!("server address not found");
+    for addr in resolve(host_of(server), port).await? {
+        match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr)).await {
+            Ok(Ok(s)) => {
+                let _ = s.set_nodelay(true);
+                return Ok(s);
+            }
+            Ok(Err(e)) => last = e.into(),
+            Err(_) => last = anyhow!("timed out connecting to {addr}"),
+        }
+    }
+    Err(last)
 }
 
 fn host_of(url: &str) -> &str {
