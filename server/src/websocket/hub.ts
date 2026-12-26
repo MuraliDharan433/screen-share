@@ -16,6 +16,7 @@ interface Conn {
   deviceId?: string;
   version?: string;
   limiter: RateLimiter;
+  lastSeen: number;
   timers: NodeJS.Timeout[];
 }
 
@@ -44,7 +45,12 @@ export class Hub {
       authorizationTimeoutMs: cfg.authorizationTimeoutSec * 1000,
       maxSessionMs: cfg.maxSessionSec * 1000,
     });
-    this.sweeper = setInterval(() => this.sessions.sweep(), cfg.sweepMs);
+    this.sweeper = setInterval(() => {
+      this.sessions.sweep();
+      // Devices ping every 25 s. One that went silent (asleep, off the network) must not stay "Online".
+      const limit = Date.now() - (cfg.deviceSilenceMs ?? 70_000);
+      for (const c of this.devices.values()) if (c.lastSeen < limit) c.ws.terminate();
+    }, cfg.sweepMs);
     this.sweeper.unref();
   }
 
@@ -66,7 +72,9 @@ export class Hub {
   /** Immediately cut a device: end sessions and close its socket (used by revocation). */
   disconnectDevice(deviceId: string, reason: string) {
     this.sessions.endForDevice(deviceId, reason);
-    this.devices.get(deviceId)?.ws.close(4003, reason);
+    const ws = this.devices.get(deviceId)?.ws;
+    ws?.close(4003, reason);
+    if (ws) setTimeout(() => ws.terminate(), 3000).unref(); // a device that does not answer is cut anyway
   }
 
   close() {
@@ -85,10 +93,11 @@ export class Hub {
   }
 
   private onConnection(ws: WebSocket) {
-    const c: Conn = { id: randomUUID(), ws, limiter: new RateLimiter(200, 10_000), timers: [] };
+    const c: Conn = { id: randomUUID(), ws, limiter: new RateLimiter(200, 10_000), timers: [], lastSeen: Date.now() };
     c.timers.push(setTimeout(() => !c.role && ws.close(4001, "auth_timeout"), 5000));
 
     ws.on("message", (data: RawData, isBinary: boolean) => {
+      c.lastSeen = Date.now();
       if (isBinary) return ws.close(1003, "text_only");
       if (!c.limiter.allow(c.id)) return ws.close(1008, "rate_limited");
       try {

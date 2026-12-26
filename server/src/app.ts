@@ -111,6 +111,8 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
 
   const hub = new Hub(cfg, store, registry, audit);
   const loginLimiter = new RateLimiter(5, 60_000);
+  // Separate, so a refused device cannot use up the owner's sign-in attempts (device secrets are 256-bit random).
+  const deviceLimiter = new RateLimiter(30, 60_000);
   const apiLimiter = new RateLimiter(30, 60_000);
   const openRegistration = cfg.openRegistration ?? !cfg.trustProxy;
   const ttlMs = cfg.accessTokenTtlSec * 1000;
@@ -187,7 +189,7 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
     }
 
     if (m === "POST" && path === "/auth/device-token") {
-      limit(loginLimiter, req);
+      limit(deviceLimiter, req);
       const b = await readJson(req);
       if (!registry.authenticate(b.deviceId, b.deviceSecret)) {
         audit.log("device_auth_failed");
@@ -212,6 +214,13 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
       requireOwner(req);
       if (!isUuid(rev[1]) || !(await registry.revoke(rev[1]))) throw new HttpError(404, "not_found");
       hub.disconnectDevice(rev[1], "device_revoked");
+      return send(res, 200, { ok: true });
+    }
+
+    const back = /^\/devices\/([^/]+)\/restore$/.exec(path);
+    if (m === "POST" && back) {
+      requireOwner(req);
+      if (!isUuid(back[1]) || !(await registry.restore(back[1]))) throw new HttpError(404, "not_found");
       return send(res, 200, { ok: true });
     }
 

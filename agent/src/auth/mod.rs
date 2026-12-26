@@ -112,6 +112,9 @@ pub async fn device_token(server: &str, device_id: &str, secret: &str) -> Result
     let r = client()?.post(url).json(&json!({ "deviceId": device_id, "deviceSecret": secret })).send().await?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow!("This device was removed from the server. On the controller page open Devices > Removed devices and click \"Add back\". This device then reconnects by itself."));
+    }
     if !status.is_success() {
         return Err(anyhow!("token request rejected ({status}): {}", v["error"].as_str().unwrap_or("unknown")));
     }

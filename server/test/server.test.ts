@@ -383,6 +383,28 @@ test("revoking a device ends its session, closes its socket and blocks new token
   assert.equal(await late.closeCode, 4401);
 });
 
+test("a removed device can be added back by the owner only", async () => {
+  const s = await track();
+  const owner = await login(s);
+  const dev = await registerDevice(s, owner);
+  const auth = async () => (await post(s, "/auth/device-token", { deviceId: dev.deviceId, deviceSecret: dev.deviceSecret })).status;
+  await post(s, `/devices/${dev.deviceId}/revoke`, {}, owner);
+  assert.equal(await auth(), 401);
+  assert.equal((await post(s, `/devices/${dev.deviceId}/restore`, {})).status, 401);
+  assert.equal(await auth(), 401);
+  assert.equal((await post(s, `/devices/${dev.deviceId}/restore`, {}, owner)).status, 200);
+  assert.equal(await auth(), 200);
+  assert.equal((await post(s, `/devices/${randomUUID()}/restore`, {}, owner)).status, 404);
+});
+
+test("a device that goes silent is dropped instead of staying online", async () => {
+  const s = await track();
+  const { agent, ctl } = await connectedPair(s);
+  s.cfg.deviceSilenceMs = 50;
+  assert.equal((await ctl.next("session_ended", 3000)).reason, "device_disconnected");
+  assert.equal(await agent.closeCode, 1006);
+});
+
 test("audit log records the session lifecycle without secrets", async () => {
   const s = await track();
   const { agent, sessionId } = await connectedPair(s);

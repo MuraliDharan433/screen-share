@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as RKeyEvent, MouseEvent as RMouseEvent } from "react";
 import {
-  AuthError, createEnrollCode, keyName, listDevices, login, pairingString, RemoteSession, revokeDevice,
+  AuthError, createEnrollCode, keyName, listDevices, login, pairingString, RemoteSession, restoreDevice, revokeDevice,
   type AudioSource, type DeviceRow, type DisplayInfo, type UiState, type Want,
 } from "./services/controller";
 import { SessionSidebar, type SidebarMode } from "./SessionSidebar";
@@ -213,8 +213,13 @@ function App() {
   }
 
   async function remove(d: DeviceRow) {
-    if (!token || !confirm(`Remove "${d.name}"? It will be disconnected and can no longer be controlled. You can pair it again later.`)) return;
+    if (!token || !confirm(`Remove "${d.name}"? You do not need this to disconnect: use End session for that.\n\nThe device stays blocked until you click "Add back" under Removed devices.`)) return;
     try { await revokeDevice(server, token, d.deviceId); await refresh(); } catch (e) { fail(e); }
+  }
+
+  async function addBack(d: DeviceRow) {
+    if (!token) return;
+    try { await restoreDevice(server, token, d.deviceId); await refresh(); } catch (e) { fail(e); }
   }
 
   function connect(d: DeviceRow) {
@@ -451,6 +456,7 @@ function App() {
 
   const remaining = pairing ? Math.max(0, Math.round((pairing.expires - now) / 1000)) : 0;
   const visible = (devices ?? []).filter((d) => !d.revoked);
+  const removed = (devices ?? []).filter((d) => d.revoked);
 
   return (
     <>
@@ -512,6 +518,18 @@ function App() {
                       <button className="btn primary" disabled={!d.online || d.inSession || !(want.screen || want.audio || want.microphone || want.keyboard || want.mouse)} onClick={() => connect(d)}>Connect</button>
                       <button className="btn ghost" onClick={() => remove(d)}>Remove</button>
                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {removed.length > 0 && (
+              <div style={{ marginTop: 22 }}>
+                <b>Removed devices</b>
+                <div className="mut" style={{ margin: "4px 0 10px" }}>These are blocked. Add one back and it reconnects by itself in about 30 seconds.</div>
+                {removed.map((d) => (
+                  <div className="row" key={d.deviceId} style={{ gap: 12, alignItems: "center", marginBottom: 8 }}>
+                    <span>{d.name} <span className="mut">{d.deviceId.slice(0, 8)}…</span></span>
+                    <button className="btn" onClick={() => addBack(d)}>Add back</button>
                   </div>
                 ))}
               </div>

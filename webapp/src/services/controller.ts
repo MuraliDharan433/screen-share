@@ -92,6 +92,11 @@ export async function revokeDevice(server: string, token: string, deviceId: stri
   await api(server, `/devices/${deviceId}/revoke`, { method: "POST", body: "{}", token });
 }
 
+/** Undo a removal; the device reconnects by itself within about 30 seconds. */
+export async function restoreDevice(server: string, token: string, deviceId: string): Promise<void> {
+  await api(server, `/devices/${deviceId}/restore`, { method: "POST", body: "{}", token });
+}
+
 /** A single string to paste into the agent's dashboard: server URL + one-time code. */
 export function pairingString(server: string, code: string): string {
   const json = JSON.stringify({ s: norm(server), c: code });

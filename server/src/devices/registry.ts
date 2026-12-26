@@ -76,6 +76,16 @@ export class DeviceRegistry {
     return true;
   }
 
+  /** Undo a removal: the device's own credential works again, so it reconnects by itself. */
+  async restore(deviceId: string): Promise<boolean> {
+    const rec = this.store.getDevice(deviceId);
+    if (!rec) return false;
+    rec.revoked = false;
+    await this.store.saveDevice(rec);
+    this.audit.log("device_restored", { deviceId });
+    return true;
+  }
+
   list(isOnline: (id: string) => boolean) {
     return this.store.allDevices().map((d) => ({
       deviceId: d.deviceId,

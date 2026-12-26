@@ -12,6 +12,8 @@ export interface ServerConfig {
   authorizationTimeoutSec: number;
   maxSessionSec: number;
   sweepMs: number;
+  /** A device silent for this long is dropped (default 70 s; it pings every 25 s). */
+  deviceSilenceMs?: number;
   /** Behind a TLS-terminating reverse proxy (Caddy, Fly, Render...): allow non-loopback without own TLS. */
   trustProxy?: boolean;
   /** Let agents register with no pairing code. Default: only when not internet-facing (no trustProxy). */

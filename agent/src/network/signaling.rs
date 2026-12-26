@@ -13,7 +13,7 @@ use anyhow::{anyhow, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::{client_async_tls, tungstenite::Message};
 use webrtc::peer_connection::RTCPeerConnection;
@@ -27,6 +27,19 @@ pub struct Env {
     pub state: Shared,
     pub ui: UiShared,
     pub dashboard: String,
+}
+
+/// The server answers every keepalive ping, so silence this long means the link is dead.
+const LINK_TIMEOUT: Duration = Duration::from_secs(65);
+
+/// Closes a WebRTC connection without making the server link wait for it: closing can stall when the
+/// other side vanished, and a stalled link could not answer the next access request.
+fn close_peer(pc: Arc<RTCPeerConnection>) {
+    tokio::spawn(async move {
+        if tokio::time::timeout(Duration::from_secs(15), pc.close()).await.is_err() {
+            eprintln!("The old WebRTC connection did not close in time; continuing without it.");
+        }
+    });
 }
 
 fn set(s: &Shared, v: SessionState) {
@@ -101,7 +114,7 @@ impl Ctx {
             c.stop();
         }
         if let Some(pc) = self.peer.take() {
-            let _ = pc.close().await;
+            close_peer(pc);
         }
         self.pending = None;
         self.active = None;
@@ -237,7 +250,7 @@ impl Ctx {
 
     async fn answer(&mut self, sid: &str, p: &Value) -> Result<()> {
         if let Some(old) = self.peer.take() {
-            let _ = old.close().await;
+            close_peer(old);
         }
         let sdp = p["sdp"].as_str().ok_or_else(|| anyhow!("offer missing sdp"))?;
         let (ctl, unlock) = match &self.unlock_info {
@@ -341,10 +354,17 @@ async fn connect_once(
     };
     let (mut stdin_open, mut cmds_open) = (true, true);
     let mut keepalive = tokio::time::interval(Duration::from_secs(25));
+    let mut last_heard = Instant::now();
     let result: Result<()> = loop {
         tokio::select! {
-            _ = keepalive.tick() => ctx.send(json!({ "type": "ping" })), // keeps proxies from dropping an idle link
+            _ = keepalive.tick() => {
+                if last_heard.elapsed() > LINK_TIMEOUT {
+                    break Err(anyhow!("the server stopped answering"));
+                }
+                ctx.send(json!({ "type": "ping" })); // keeps proxies from dropping an idle link
+            }
             msg = stream.next() => {
+                last_heard = Instant::now();
                 match msg {
                     None => break Ok(()),
                     Some(Err(e)) => break Err(e.into()),
