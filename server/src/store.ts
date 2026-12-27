@@ -116,9 +116,14 @@ export class Store {
   get ownerHash() {
     return this.secrets.ownerHash;
   }
+  /** Identifies the current password without revealing its hash. */
+  get ownerTag(): string {
+    return createHash("sha256").update("owner-tag:" + (this.secrets.ownerHash ?? "")).digest("hex").slice(0, 16);
+  }
   async setOwnerHash(h: string) {
-    this.secrets = { ...this.secrets, ownerHash: h };
-    await this.p.saveSecrets(this.secrets);
+    const next = { ...this.secrets, ownerHash: h };
+    await this.p.saveSecrets(next); // saved first: if this fails the old password stays in force
+    this.secrets = next;
   }
 
   getDevice(id: string): DeviceRec | undefined {

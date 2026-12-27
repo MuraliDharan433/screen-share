@@ -83,6 +83,11 @@ export async function login(server: string, password: string): Promise<{ token: 
   return { token: r.token, expiresIn: r.expiresIn };
 }
 
+/** Changes the owner password; every signed-in page, this one included, has to sign in again. */
+export async function changePassword(server: string, token: string, current: string, next: string): Promise<void> {
+  await api(server, "/auth/password", { method: "POST", body: JSON.stringify({ current, next }), token });
+}
+
 /** One-time code (valid 10 minutes) that lets a new device register itself. */
 export async function createEnrollCode(server: string, token: string): Promise<string> {
   return (await api(server, "/devices/enroll", { method: "POST", body: "{}", token })).code;

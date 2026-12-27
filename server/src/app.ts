@@ -8,13 +8,14 @@ import type { AddressInfo } from "node:net";
 import { validateConfig, type ServerConfig } from "./config";
 import { Audit, FilePersistence, Store, type Persistence } from "./store";
 import { hashPassword, verifyPassword } from "./auth/password";
-import { signToken, verifyToken } from "./auth/tokens";
+import { acceptToken, signToken } from "./auth/tokens";
 import { RateLimiter } from "./auth/rateLimit";
 import { DeviceRegistry, HttpError, isUuid, SETUP_TTL_MS } from "./devices/registry";
 import { Hub } from "./websocket/hub";
 import { buildIceServers } from "./ice";
 
 const MAX_BODY = 16 * 1024;
+const MIN_PASSWORD = 10; // same as set-password.ts
 
 // The controller web page (webapp/, built by `npm run build` there into server/public) — served
 // directly, no browser extension needed. Falls back to index.html for any path with no file
@@ -124,7 +125,7 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
 
   const authClaims = (req: http.IncomingMessage) => {
     const h = req.headers.authorization ?? "";
-    const c = h.startsWith("Bearer ") ? verifyToken(h.slice(7), store.tokenKey) : null;
+    const c = h.startsWith("Bearer ") ? acceptToken(h.slice(7), store) : null;
     if (!c) throw new HttpError(401, "unauthorized");
     return c;
   };
@@ -169,9 +170,25 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
         audit.log("login_failed");
         throw new HttpError(401, "invalid_credentials");
       }
-      const token = signToken({ sub: "owner", role: "owner", exp: Date.now() + ttlMs }, store.tokenKey);
+      const token = signToken({ sub: "owner", role: "owner", exp: Date.now() + ttlMs, pw: store.ownerTag }, store.tokenKey);
       audit.log("login_ok");
       return send(res, 200, { token, expiresIn: cfg.accessTokenTtlSec });
+    }
+
+    if (m === "POST" && path === "/auth/password") {
+      requireOwner(req);
+      limit(loginLimiter, req); // guesses at the current password count as sign-in attempts
+      const b = await readJson(req);
+      if (typeof b.current !== "string" || !verifyPassword(b.current, store.ownerHash!)) {
+        audit.log("password_change_failed");
+        throw new HttpError(403, "wrong_password");
+      }
+      if (typeof b.next !== "string" || b.next.length < MIN_PASSWORD) throw new HttpError(400, "password_too_short");
+      if (b.next === b.current) throw new HttpError(400, "same_password");
+      await store.setOwnerHash(hashPassword(b.next));
+      hub.disconnectControllers("password_changed");
+      audit.log("owner_password_changed");
+      return send(res, 200, { ok: true });
     }
 
     if (m === "POST" && path === "/devices/enroll") {

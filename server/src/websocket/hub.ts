@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "../config";
 import type { DeviceRegistry } from "../devices/registry";
 import type { Audit, Store } from "../store";
-import { verifyToken } from "../auth/tokens";
+import { acceptToken } from "../auth/tokens";
 import { RateLimiter } from "../auth/rateLimit";
 import { SessionManager, type Target } from "../sessions/manager";
 import { parseMsg, ProtocolError, type ClientMsg } from "../signaling/protocol";
@@ -75,6 +75,15 @@ export class Hub {
     const ws = this.devices.get(deviceId)?.ws;
     ws?.close(4003, reason);
     if (ws) setTimeout(() => ws.terminate(), 3000).unref(); // a device that does not answer is cut anyway
+  }
+
+  /** Cut every controller page: ends their sessions (used when the owner password changes). */
+  disconnectControllers(reason: string) {
+    for (const [id, c] of [...this.controllers]) {
+      this.sessions.endForController(id, reason);
+      c.ws.close(4003, reason);
+      setTimeout(() => c.ws.terminate(), 3000).unref();
+    }
   }
 
   close() {
@@ -161,7 +170,7 @@ export class Hub {
   }
 
   private authenticate(c: Conn, token: string) {
-    const claims = verifyToken(token, this.store.tokenKey);
+    const claims = acceptToken(token, this.store);
     if (!claims || (claims.role === "device" && !this.registry.isActive(claims.sub))) {
       this.audit.log("ws_auth_failed");
       this.reply(c, { type: "error", code: "auth_failed" });

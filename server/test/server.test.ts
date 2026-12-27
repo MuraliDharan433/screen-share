@@ -179,6 +179,34 @@ test("one-click setup code: signed, single use, expires, survives a restart", as
   await assert.rejects(reg.register(randomUUID(), "z", late), /bad_enroll_code/);
 });
 
+test("change password: needs the current one, ends older sign-ins, survives a restart", async () => {
+  const mem = new MemoryPersistence();
+  const cfg = baseCfg({ tokenKey: "x".repeat(40) });
+  const app = await createApp(cfg, mem);
+  const port = await app.listen(0, "127.0.0.1");
+  const s = { app, cfg, http: `http://127.0.0.1:${port}`, ws: `ws://127.0.0.1:${port}/ws` };
+  const old = await login(s);
+  const dev = await registerDevice(s, old);
+  const page = await Client.open(s.ws, old);
+  const next = "a-new-password-1";
+  assert.equal((await post(s, "/auth/password", { current: cfg.ownerPassword, next })).status, 401);
+  assert.equal((await post(s, "/auth/password", { current: cfg.ownerPassword, next }, dev.token)).status, 401); // a device cannot
+  assert.equal((await post(s, "/auth/password", { current: "nope", next }, old)).status, 403);
+  assert.equal((await post(s, "/auth/password", { current: cfg.ownerPassword, next: "short" }, old)).body.error, "password_too_short");
+  assert.equal((await post(s, "/auth/password", { current: cfg.ownerPassword, next }, old)).status, 200);
+  assert.equal(await page.closeCode, 4003); // open pages are cut
+  assert.equal((await post(s, "/devices/enroll", {}, old)).status, 401); // old sign-in is over
+  assert.equal((await post(s, "/auth/device-token", { deviceId: dev.deviceId, deviceSecret: dev.deviceSecret })).status, 200);
+  await app.close();
+
+  const again = await createApp(cfg, mem); // still started with the old password in its settings
+  const p2 = await again.listen(0, "127.0.0.1");
+  const sign = async (password: unknown) => (await fetch(`http://127.0.0.1:${p2}/auth/login`, { method: "POST", body: JSON.stringify({ password }) })).status;
+  assert.equal(await sign(cfg.ownerPassword), 401);
+  assert.equal(await sign(next), 200);
+  await again.close();
+});
+
 test("setup-file link needs the owner", async () => {
   const s = await start({ trustProxy: true });
   assert.equal((await post(s, "/devices/setup-file", {})).status, 401);

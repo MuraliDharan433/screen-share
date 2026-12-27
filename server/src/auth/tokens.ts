@@ -4,6 +4,8 @@ export interface Claims {
   sub: string; // "owner" or a deviceId
   role: "owner" | "device";
   exp: number; // epoch ms
+  /** Owner only: which password the sign-in used, so changing the password ends older sign-ins. */
+  pw?: string;
 }
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
@@ -15,6 +17,12 @@ function mac(body: string, key: Buffer) {
 export function signToken(claims: Claims, key: Buffer): string {
   const body = b64(JSON.stringify(claims));
   return `${body}.${b64(mac(body, key))}`;
+}
+
+/** A token this server accepts right now: genuine, not expired and, for the owner, from the current password. */
+export function acceptToken(token: unknown, store: { tokenKey: Buffer; ownerTag: string }): Claims | null {
+  const c = verifyToken(token, store.tokenKey);
+  return c && (c.role !== "owner" || c.pw === store.ownerTag) ? c : null;
 }
 
 export function verifyToken(token: unknown, key: Buffer, now = Date.now()): Claims | null {

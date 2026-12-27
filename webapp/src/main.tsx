@@ -2,10 +2,11 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as RKeyEvent, MouseEvent as RMouseEvent } from "react";
 import {
-  AuthError, createEnrollCode, createSetupLink, keyName, listDevices, login, pairingString, RemoteSession, restoreDevice, revokeDevice,
+  AuthError, changePassword, createEnrollCode, createSetupLink, keyName, listDevices, login, pairingString, RemoteSession, restoreDevice, revokeDevice,
   type AudioSource, type DeviceRow, type DisplayInfo, type UiState, type Want,
 } from "./services/controller";
 import { SessionSidebar, type SidebarMode } from "./SessionSidebar";
+import { ChangePassword } from "./ChangePassword";
 import "./styles.css";
 
 // Served by the private server itself, so by default it controls devices on the very server that
@@ -50,11 +51,12 @@ function App() {
   }, []);
 
   // --- devices / add device
-  const [view, setView] = useState<"devices" | "add">("devices");
+  const [view, setView] = useState<"devices" | "add" | "password">("devices");
   const [devices, setDevices] = useState<DeviceRow[] | null>(null);
   const [preset, setPreset] = useState<Preset>("control");
   const [want, setWant] = useState<Want>({ ...PRESETS.control });
   const [pairing, setPairing] = useState<{ code: string; text: string; expires: number } | null>(null);
+  const [notice, setNotice] = useState("");
   const [setupLink, setSetupLink] = useState("");
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState("");
@@ -180,8 +182,15 @@ function App() {
     return () => el.removeEventListener("wheel", h);
   });
 
+  async function savePassword(current: string, next: string) {
+    await changePassword(server, token!, current, next);
+    logout();
+    setView("devices");
+    setNotice("Password changed. Sign in with your new password.");
+  }
+
   async function doLogin() {
-    setError(""); setSigningIn(true);
+    setError(""); setNotice(""); setSigningIn(true);
     try {
       try { localStorage.setItem("server", server); } catch { /* ignore */ }
       const { token: t, expiresIn } = await login(server, password);
@@ -380,6 +389,7 @@ function App() {
       <h1>Easy Remote Connect</h1>
       <span className="spacer" />
       {token && <span className="mut">{hostOf(server)}</span>}
+      {token && !busy && <button className="btn sm ghost" onClick={() => setView("password")}>Change password</button>}
       {token && !busy && <button className="btn sm ghost" onClick={() => logout()}>Log out</button>}
     </div>
   );
@@ -391,6 +401,7 @@ function App() {
         <div className="container">
           <div className="card center">
             <h2>Sign in</h2>
+            {notice && <div className="info" style={{ marginBottom: 14 }}>{notice}</div>}
             <div className="mut">Use the server address and owner password you set up.</div>
             <div className="field">
               <label>Server address</label>
@@ -477,6 +488,8 @@ function App() {
         {error && <div className="error" style={{ marginBottom: 14 }}>{error}</div>}
         {state === "ERROR" && detail && <div className="error" style={{ marginBottom: 14 }}>Could not connect: {detail}</div>}
         {state === "ONLINE" && detail && <div className="info" style={{ marginBottom: 14 }}>{detail}</div>}
+
+        {view === "password" && <ChangePassword onSave={savePassword} onCancel={() => setView("devices")} onSignedOut={fail} />}
 
         {view === "devices" && (
           <>
