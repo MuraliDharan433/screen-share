@@ -8,6 +8,8 @@ export interface DeviceRec {
   secretHash: string; // sha256 hex of the device secret; the secret itself is never stored
   registeredAt: number;
   revoked: boolean;
+  /** Which one-click setup file registered this device; makes that file work only once. */
+  setupId?: string;
 }
 
 export interface Secrets {

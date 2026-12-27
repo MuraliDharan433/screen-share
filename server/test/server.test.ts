@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { createHmac, randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { createApp } from "../src/app";
-import { MemoryPersistence } from "../src/store";
+import { Audit, MemoryPersistence, Store } from "../src/store";
+import { DeviceRegistry } from "../src/devices/registry";
 import { loadConfig, type ServerConfig } from "../src/config";
 import { signToken, verifyToken } from "../src/auth/tokens";
 import { RateLimiter } from "../src/auth/rateLimit";
@@ -155,6 +156,33 @@ test("device registration: needs owner, one-time code, no duplicates, secret not
   assert.equal((await post(s, "/devices/register", { deviceId: randomUUID(), name: "y", code })).status, 403); // code reused
   const code2 = (await post(s, "/devices/enroll", {}, owner)).body.code;
   assert.equal((await post(s, "/devices/register", { deviceId, name: "x", code: code2 })).status, 409);
+});
+
+test("one-click setup code: signed, single use, expires, survives a restart", async () => {
+  let t = 1_800_000_000_000;
+  const p = new MemoryPersistence();
+  const make = async () => {
+    const store = await Store.open(p);
+    return new DeviceRegistry(store, new Audit(p), () => t);
+  };
+  const code = (await make()).createSetupCode();
+  assert.match(code, /^[0-9a-f]{48}$/);
+  const reg = await make(); // restarted server: nothing in memory
+  const bad = code.slice(0, -1) + (code.endsWith("0") ? "1" : "0");
+  await assert.rejects(reg.register(randomUUID(), "x", bad), /bad_enroll_code/);
+  await assert.rejects(reg.register(randomUUID(), "x", "f" + code.slice(1)), /bad_enroll_code/); // expiry is signed
+  assert.ok(await reg.register(randomUUID(), "x", code));
+  await assert.rejects(reg.register(randomUUID(), "y", code), /bad_enroll_code/);
+  await assert.rejects((await make()).register(randomUUID(), "y", code), /bad_enroll_code/); // still used after restart
+  const late = reg.createSetupCode();
+  t += 24 * 3600_000 + 1000;
+  await assert.rejects(reg.register(randomUUID(), "z", late), /bad_enroll_code/);
+});
+
+test("setup-file link needs the owner", async () => {
+  const s = await start({ trustProxy: true });
+  assert.equal((await post(s, "/devices/setup-file", {})).status, 401);
+  await s.app.close();
 });
 
 test("self-register: no owner token needed, no duplicates, secret not stored", async () => {

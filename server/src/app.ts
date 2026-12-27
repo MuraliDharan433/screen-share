@@ -10,7 +10,7 @@ import { Audit, FilePersistence, Store, type Persistence } from "./store";
 import { hashPassword, verifyPassword } from "./auth/password";
 import { signToken, verifyToken } from "./auth/tokens";
 import { RateLimiter } from "./auth/rateLimit";
-import { DeviceRegistry, HttpError, isUuid } from "./devices/registry";
+import { DeviceRegistry, HttpError, isUuid, SETUP_TTL_MS } from "./devices/registry";
 import { Hub } from "./websocket/hub";
 import { buildIceServers } from "./ice";
 
@@ -36,12 +36,17 @@ const MIME: Record<string, string> = {
 // these so a new device's installer can be fetched straight from the server, no separate file sharing.
 const DOWNLOADS_DIR = resolve(fileURLToPath(new URL("../downloads", import.meta.url)));
 const FILENAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+// One-click setup: the same installer under a name that tells it the server and its one-time code
+// (<installer>_<host>_<code>.exe). See agent/src/setup.rs.
+const INTERNET_SETUP = /^EasyRemoteConnect-Internet-Setup-[0-9.]+\.exe$/;
+const ONE_CLICK = /^(EasyRemoteConnect-Internet-Setup-[0-9.]+)_[a-z0-9.-]+_[0-9a-f]{48}\.exe$/;
+const PUBLIC_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 function serveDownload(req: http.IncomingMessage, res: http.ServerResponse, path: string): boolean {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
   const name = path.slice("/downloads/".length);
   if (!FILENAME.test(name)) return false;
-  const full = join(DOWNLOADS_DIR, name);
+  const full = join(DOWNLOADS_DIR, name.replace(ONE_CLICK, "$1.exe"));
   if (!existsSync(full)) return false;
   const type = MIME[extname(full).toLowerCase()] ?? "application/octet-stream";
   const data = readFileSync(full);
@@ -172,6 +177,16 @@ export async function createApp(cfg: ServerConfig, persistenceOverride?: Persist
     if (m === "POST" && path === "/devices/enroll") {
       requireOwner(req);
       return send(res, 200, { code: registry.createEnrollCode(), expiresIn: 600 });
+    }
+
+    if (m === "POST" && path === "/devices/setup-file") {
+      requireOwner(req);
+      const host = String(req.headers.host ?? "").toLowerCase();
+      const installer = existsSync(DOWNLOADS_DIR) ? readdirSync(DOWNLOADS_DIR).filter((n) => INTERNET_SETUP.test(n)).sort().pop() : undefined;
+      // Only for a server with a public HTTPS name; the LAN setup file already registers by itself.
+      if (!cfg.trustProxy || !PUBLIC_HOST.test(host) || !installer) throw new HttpError(404, "no_setup_file");
+      const file = installer.replace(/\.exe$/, `_${host}_${registry.createSetupCode()}.exe`);
+      return send(res, 200, { path: "/downloads/" + file, expiresIn: SETUP_TTL_MS / 1000 });
     }
 
     if (m === "POST" && path === "/devices/register") {

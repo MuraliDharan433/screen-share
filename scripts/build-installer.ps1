@@ -1,10 +1,13 @@
 # Builds release\EasyRemoteConnect-Setup-<version>.exe: one file to share. Opening it on any Windows PC
 # installs the agent, trusts the LAN server's certificate, and runs it in the background.
 # Pass -ServerUrl to bake in the server the agent registers with; omit it for same-machine testing.
-param([string]$ServerUrl)
+# -Internet: the one-click setup for a hosted server (works for any address: the file name carries it).
+param([string]$ServerUrl, [switch]$Internet)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
+if ($Internet) { $ServerUrl = "" }
+Remove-Item Env:PRC_DEFAULT_SERVER -ErrorAction SilentlyContinue
 if ($ServerUrl) { $env:PRC_DEFAULT_SERVER = $ServerUrl }
 Remove-Item Env:PRC_CA_BASE64 -ErrorAction SilentlyContinue
 if ($ServerUrl -match "^https://(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:]+\.local\b)") {
@@ -24,12 +27,11 @@ if (-not $ok) { throw "The agent did not build." }
 
 $version = [regex]::Match((Get-Content (Join-Path $root "agent\Cargo.toml") -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
 New-Item -ItemType Directory -Force (Join-Path $root "release") | Out-Null
-$internet = $ServerUrl -and -not $env:PRC_CA_BASE64 -and $ServerUrl -notmatch "localhost|127\.0\.0\.1"
-$kind = if ($internet) { "Internet-Setup" } else { "Setup" }
+$kind = if ($Internet) { "Internet-Setup" } else { "Setup" }
 $out = Join-Path $root "release\EasyRemoteConnect-$kind-$version.exe"
 Copy-Item (Join-Path $root "agent\target\release\erc-agent.exe") $out -Force
 Write-Host "Built: $out"
-if ($internet) {
+if ($Internet) {
   # Goes to GitHub, so the hosted server offers it on its "Add device" page.
   $hosted = Join-Path $root "server\hosted-downloads"
   Get-ChildItem $hosted -Filter "EasyRemoteConnect-Internet-Setup-*.exe" | Remove-Item

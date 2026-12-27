@@ -88,6 +88,12 @@ export async function createEnrollCode(server: string, token: string): Promise<s
   return (await api(server, "/devices/enroll", { method: "POST", body: "{}", token })).code;
 }
 
+/** Link to a setup file that pairs one PC with this server by itself (valid 24 hours, works once). */
+export async function createSetupLink(server: string, token: string): Promise<{ url: string; expiresIn: number }> {
+  const r = await api(server, "/devices/setup-file", { method: "POST", body: "{}", token });
+  return { url: norm(server) + r.path, expiresIn: r.expiresIn };
+}
+
 export async function revokeDevice(server: string, token: string, deviceId: string): Promise<void> {
   await api(server, `/devices/${deviceId}/revoke`, { method: "POST", body: "{}", token });
 }

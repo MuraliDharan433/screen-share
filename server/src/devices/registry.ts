@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Audit, Store } from "../store";
 
 export class HttpError extends Error {
@@ -10,6 +10,8 @@ export class HttpError extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const ENROLL_TTL_MS = 10 * 60 * 1000;
+export const SETUP_TTL_MS = 24 * 60 * 60 * 1000;
+const SETUP_CODE = /^([0-9a-f]{8})([0-9a-f]{16})([0-9a-f]{24})$/;
 
 export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID.test(s);
 
@@ -24,16 +26,43 @@ export class DeviceRegistry {
     return code;
   }
 
+  /**
+   * Code carried by a one-click setup file: expiry (8 hex) + random id (16) + MAC (24). Signed rather than
+   * remembered, so it survives a restart or sleep of the hosted server. The id is stored with the device
+   * it registers, which is what makes it single use.
+   */
+  createSetupCode(): string {
+    const exp = Math.floor((this.now() + SETUP_TTL_MS) / 1000).toString(16).padStart(8, "0");
+    const body = exp + randomBytes(8).toString("hex");
+    this.audit.log("setup_file_created");
+    return body + this.setupMac(body);
+  }
+
+  private setupMac(body: string): string {
+    return createHmac("sha256", this.store.tokenKey).update("setup-file:" + body).digest("hex").slice(0, 24);
+  }
+
+  /** The setup id if the code is genuine, not expired and not used yet. */
+  private checkSetupCode(code: string): string | null {
+    const m = SETUP_CODE.exec(code);
+    if (!m) return null;
+    const [, exp, id, mac] = m;
+    if (!timingSafeEqual(Buffer.from(mac), Buffer.from(this.setupMac(exp + id)))) return null;
+    if (parseInt(exp, 16) * 1000 <= this.now()) return null;
+    return this.store.allDevices().some((d) => d.setupId === id) ? null : id;
+  }
+
   async register(deviceId: unknown, name: unknown, code: unknown): Promise<string> {
     if (!isUuid(deviceId)) throw new HttpError(400, "invalid_device_id");
     if (typeof name !== "string" || name.length < 1 || name.length > 64) throw new HttpError(400, "invalid_name");
     if (typeof code !== "string") throw new HttpError(400, "invalid_code");
+    const setupId = this.checkSetupCode(code);
     const exp = this.codes.get(code);
-    if (exp === undefined || exp <= this.now()) throw new HttpError(403, "bad_enroll_code");
+    if (!setupId && (exp === undefined || exp <= this.now())) throw new HttpError(403, "bad_enroll_code");
     if (this.store.getDevice(deviceId)) throw new HttpError(409, "already_registered");
     this.codes.delete(code); // one-time use
     const secret = randomBytes(32).toString("base64url");
-    await this.store.saveDevice({ deviceId, name, secretHash: sha(secret), registeredAt: this.now(), revoked: false });
+    await this.store.saveDevice({ deviceId, name, secretHash: sha(secret), registeredAt: this.now(), revoked: false, ...(setupId ? { setupId } : {}) });
     this.audit.log("device_registered", { deviceId, name });
     return secret;
   }

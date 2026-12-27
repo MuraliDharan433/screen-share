@@ -1,7 +1,7 @@
 //! One-file setup (Windows): when the program's file name contains "setup", opening it installs it for
 //! the current user, replaces any older copy and starts it in the background. No admin rights needed.
 
-use crate::{autostart, config, ui, DEFAULT_PORT};
+use crate::{auth, autostart, config, device, ui, DEFAULT_PORT};
 use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -87,6 +87,48 @@ fn point_to(cfg: &mut config::Config, server: &str, lan: bool) -> bool {
     true
 }
 
+/// Server and one-time code from a one-click setup file: `<installer>_<host>_<48 hex digits>.exe`, possibly
+/// followed by " (1)" when downloaded twice. Always https: the name cannot point the app at a plain-http server.
+fn one_click(exe: &Path) -> Option<(String, String)> {
+    let stem = exe.file_stem()?.to_string_lossy().to_lowercase();
+    let mut parts = stem.splitn(3, '_').skip(1);
+    let (host, rest) = (parts.next()?, parts.next()?);
+    let code: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+    let host_ok = host.contains('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    (host_ok && code.len() == 48).then(|| (format!("https://{host}"), code))
+}
+
+/// Registers with the server and returns the new configuration, without saving it: if this fails the
+/// device keeps working exactly as before. A sleeping free server can take a minute to answer.
+fn pair(mut cfg: config::Config, server: &str, code: &str, wait: Duration) -> Result<config::Config, String> {
+    point_to(&mut cfg, server, false);
+    if cfg.registered {
+        return Ok(cfg); // this server already knows this device
+    }
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    let end = Instant::now() + wait;
+    loop {
+        match rt.block_on(auth::register(server, &cfg.device_id, &device::device_name(), code)) {
+            Ok(secret) => {
+                cfg.server_url = Some(server.to_string());
+                cfg.device_secret = Some(secret);
+                cfg.registered = true;
+                return Ok(cfg);
+            }
+            Err(e) => {
+                let e = e.to_string();
+                if e.contains("bad_enroll_code") {
+                    return Err("this setup file was already used or is older than 24 hours.\nOn the controller page open Add device and create a new one".into());
+                }
+                if e.contains("rejected (4") || Instant::now() >= end {
+                    return Err(format!("could not connect to {server} ({e}). Check the internet connection and run this setup again"));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
 fn update_server(dir: &Path) -> Result<(), String> {
     let Some(server) = option_env!("PRC_DEFAULT_SERVER") else { return Ok(()) };
     if !dir.join("config.json").exists() {
@@ -118,6 +160,16 @@ fn install(me: &Path) -> Result<PathBuf, String> {
     let dir = Path::new(&base).join("EasyRemoteConnect");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
+    let config_dir = config::default_config_dir().map_err(|e| e.to_string())?;
+    let paired = match one_click(me) {
+        Some((server, code)) => {
+            println!("Connecting this PC to {server} (this can take a minute)...");
+            let cfg = config::load_or_create(&config_dir).map_err(|e| e.to_string())?;
+            Some(pair(cfg, &server, &code, Duration::from_secs(120))?)
+        }
+        None => None,
+    };
+
     println!("Closing the old version...");
     let _ = Command::new("taskkill").args(["/F", "/IM", EXE]).creation_flags(NO_WINDOW).output();
     if !wait_until(false, Duration::from_secs(10)) {
@@ -131,7 +183,10 @@ fn install(me: &Path) -> Result<PathBuf, String> {
     if let Err(e) = trust_server(&dir) {
         println!("Note: the server's certificate was not added ({e}).");
     }
-    update_server(&config::default_config_dir().map_err(|e| e.to_string())?)?;
+    match paired {
+        Some(cfg) => config::save(&config_dir, &cfg).map_err(|e| e.to_string())?,
+        None => update_server(&config_dir)?,
+    }
     autostart::set_for(&exe.to_string_lossy())?;
 
     println!("Starting it in the background...");
@@ -188,6 +243,35 @@ mod tests {
         let mut same = paired.clone();
         assert!(!point_to(&mut same, "https://pc.local:8443", false));
         assert_eq!(same, paired);
+    }
+
+    #[test]
+    fn one_click_file_names() {
+        let code = "0123456789abcdef".repeat(3);
+        let want = Some(("https://x-1.onrender.com".to_string(), code.clone()));
+        let name = |s: &str| PathBuf::from(format!(r"C:\d_l\EasyRemoteConnect-Internet-Setup-0.5.5{s}.exe"));
+        assert_eq!(one_click(&name(&format!("_x-1.onrender.com_{code}"))), want);
+        assert_eq!(one_click(&name(&format!("_x-1.onrender.com_{code} (1)"))), want);
+        assert!(is_setup_file(&name(&format!("_x-1.onrender.com_{code}"))));
+        assert_eq!(one_click(&name("")), None);
+        assert_eq!(one_click(&name("_x.com_1234")), None);
+        assert_eq!(one_click(&name(&format!("_a@b.com_{code}"))), None);
+        assert_eq!(one_click(&name(&format!("_nodots_{code}"))), None);
+    }
+
+    /// Against a real server: ERC_TEST_SERVER and ERC_TEST_CODE, run by hand with --ignored.
+    #[test]
+    #[ignore]
+    fn pairs_with_a_live_server_once() {
+        let (server, code) = (std::env::var("ERC_TEST_SERVER").unwrap(), std::env::var("ERC_TEST_CODE").unwrap());
+        let mut old = config::Config::new(uuid::Uuid::new_v4().to_string());
+        old.registered = true;
+        old.server_url = Some("https://pc.local:8443".into());
+        old.device_secret = Some("old".into());
+        let new = pair(old.clone(), &server, &code, Duration::from_secs(20)).unwrap();
+        assert!(new.registered && new.server_url.as_deref() == Some(server.as_str()) && new.device_id != old.device_id);
+        assert_eq!(pair(new.clone(), &server, &code, Duration::ZERO).unwrap(), new); // running it again keeps the pairing
+        assert!(pair(old, &server, &code, Duration::ZERO).unwrap_err().contains("already used"));
     }
 
     #[test]

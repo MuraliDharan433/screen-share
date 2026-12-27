@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as RKeyEvent, MouseEvent as RMouseEvent } from "react";
 import {
-  AuthError, createEnrollCode, keyName, listDevices, login, pairingString, RemoteSession, restoreDevice, revokeDevice,
+  AuthError, createEnrollCode, createSetupLink, keyName, listDevices, login, pairingString, RemoteSession, restoreDevice, revokeDevice,
   type AudioSource, type DeviceRow, type DisplayInfo, type UiState, type Want,
 } from "./services/controller";
 import { SessionSidebar, type SidebarMode } from "./SessionSidebar";
@@ -55,6 +55,7 @@ function App() {
   const [preset, setPreset] = useState<Preset>("control");
   const [want, setWant] = useState<Want>({ ...PRESETS.control });
   const [pairing, setPairing] = useState<{ code: string; text: string; expires: number } | null>(null);
+  const [setupLink, setSetupLink] = useState("");
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState("");
   const [downloads, setDownloads] = useState<string[]>([]);
@@ -140,7 +141,7 @@ function App() {
   function logout(msg = "") {
     session.current?.end();
     clearSession();
-    setToken(null); setDevices(null); setPairing(null); setState("OFFLINE"); setError(msg);
+    setToken(null); setDevices(null); setPairing(null); setSetupLink(""); setState("OFFLINE"); setError(msg);
   }
 
   // mute toggles apply to the live session
@@ -206,6 +207,12 @@ function App() {
       const code = await createEnrollCode(server, token);
       setPairing({ code, text: pairingString(server, code), expires: Date.now() + 10 * 60_000 });
     } catch (e) { fail(e); }
+  }
+
+  async function makeSetupLink() {
+    if (!token) return;
+    setError("");
+    try { setSetupLink((await createSetupLink(server, token)).url); } catch (e) { fail(e); }
   }
 
   async function copy(label: string, text: string) {
@@ -454,6 +461,7 @@ function App() {
     );
   }
 
+  const oneClick = !openRegistration && downloads.some((f) => f.startsWith("EasyRemoteConnect-Internet-Setup-"));
   const remaining = pairing ? Math.max(0, Math.round((pairing.expires - now) / 1000)) : 0;
   const visible = (devices ?? []).filter((d) => !d.revoked);
   const removed = (devices ?? []).filter((d) => d.revoked);
@@ -540,7 +548,29 @@ function App() {
         {view === "add" && (
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Add a device</h2>
-            {downloads.length > 0 && (
+            {oneClick && (
+              <>
+                <ol className="steps">
+                  <li>Click <b>Create setup file</b>.</li>
+                  <li>Open the link on <b>the PC you want to control</b>, then open the file it downloads.</li>
+                  <li>That's it. The PC appears under <b>Devices</b> by itself. There is no code to type.</li>
+                </ol>
+                <div className="row">
+                  <button className="btn primary" onClick={makeSetupLink}>{setupLink ? "Create one for another PC" : "Create setup file"}</button>
+                </div>
+                {setupLink && (
+                  <>
+                    <div className="codebox">
+                      <code>{setupLink}</code>
+                      <button className="btn" onClick={() => copy("setup", setupLink)}>{copied === "setup" ? "Copied ✓" : "Copy link"}</button>
+                      <a className="btn" href={setupLink} download>Download here</a>
+                    </div>
+                    <div className="mut">Sets up one PC and works for 24 hours. Share it only with that PC. If you send the file itself, do not rename it.</div>
+                  </>
+                )}
+              </>
+            )}
+            {!oneClick && downloads.length > 0 && (
               <div className="mut" style={{ marginBottom: 14 }}>
                 <b style={{ color: "var(--fg)" }}>Send this to the PC you want to control:</b>
                 <div className="row" style={{ marginTop: 8, flexWrap: "wrap", gap: 8 }}>
@@ -552,17 +582,17 @@ function App() {
                 </div>
               </div>
             )}
-            <ol className="steps">
+            {!oneClick && <ol className="steps">
               <li><b>On the PC you want to control</b>, open the downloaded setup file. It installs the app and keeps it running in the background.</li>
               {openRegistration ? <li>That's it — it registers itself with your server automatically and shows up under <b>Devices</b> within a few seconds, with its Device ID shown on its own dashboard (<code>http://127.0.0.1:47820</code> on that PC).</li>
                 : <li>Generate a pairing code below, then paste it into <b>Pairing code</b> on that PC's dashboard (<code>http://127.0.0.1:47820</code>) and press <b>Register this device</b>.</li>}
-            </ol>
+            </ol>}
             {openRegistration && <div className="mut" style={{ marginTop: 10 }}>
               Don't see it? Check the Devices tab — it refreshes automatically. If that PC can't reach your
               server on its own (no default server baked into that build), use the one-time pairing code below instead.
             </div>}
-            <details key={String(openRegistration)} open={!openRegistration} style={{ marginTop: 14 }}>
-              <summary className="mut">{openRegistration ? "Pair with a one-time code instead" : "Pairing code"}</summary>
+            <details key={String(openRegistration) + oneClick} open={!openRegistration && !oneClick} style={{ marginTop: 14 }}>
+              <summary className="mut">{openRegistration || oneClick ? "Pair with a one-time code instead" : "Pairing code"}</summary>
               <p className="mut" style={{ marginTop: 10 }}>
                 Generate a code here, then paste it into that device's dashboard and press <i>Register</i>.
               </p>
