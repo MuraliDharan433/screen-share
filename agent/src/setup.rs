@@ -72,17 +72,29 @@ fn trust_server(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// A device that is already paired keeps its ID, credentials and PIN; only the LAN address is corrected.
-/// Limited to setups that carry the LAN server's certificate: any other server would not know this device.
+/// Points an already paired device at the server this setup was built for. Returns true if it changed.
+/// LAN setup (carries the LAN server's certificate): same server at a new address, so the pairing is kept.
+/// Internet setup: a different server that does not know this device, so it must be paired again.
+fn point_to(cfg: &mut config::Config, server: &str, lan: bool) -> bool {
+    if !cfg.registered || cfg.server_url.as_deref() == Some(server) {
+        return false;
+    }
+    if lan {
+        cfg.server_url = Some(server.to_string());
+    } else {
+        cfg.forget_server();
+    }
+    true
+}
+
 fn update_server(dir: &Path) -> Result<(), String> {
-    let (Some(server), Some(_)) = (option_env!("PRC_DEFAULT_SERVER"), CA_BASE64) else { return Ok(()) };
+    let Some(server) = option_env!("PRC_DEFAULT_SERVER") else { return Ok(()) };
     if !dir.join("config.json").exists() {
         return Ok(());
     }
     let mut cfg = config::load_or_create(dir).map_err(|e| e.to_string())?;
     let server = server.trim_end_matches('/');
-    if cfg.registered && cfg.server_url.as_deref() != Some(server) {
-        cfg.server_url = Some(server.to_string());
+    if point_to(&mut cfg, server, CA_BASE64.is_some()) {
         config::save(dir, &cfg).map_err(|e| e.to_string())?;
         println!("Server address updated to {server}");
     }
@@ -156,6 +168,26 @@ mod tests {
         assert!(is_setup_file(Path::new(r"C:\x\EasyRemoteConnect-Setup-0.5.0.exe")));
         assert!(is_setup_file(Path::new(r"C:\x\EasyRemoteConnect-Setup-0.5.0 (1).exe")));
         assert!(!is_setup_file(Path::new(r"C:\setup\erc-agent.exe")));
+    }
+
+    #[test]
+    fn lan_setup_keeps_pairing_and_internet_setup_asks_again() {
+        let mut paired = config::Config::new("old-id".into());
+        paired.registered = true;
+        paired.server_url = Some("https://pc.local:8443".into());
+        paired.device_secret = Some("s".into());
+
+        let mut lan = paired.clone();
+        assert!(point_to(&mut lan, "https://other.local:8443", true));
+        assert_eq!((lan.registered, lan.device_id.as_str(), lan.device_secret.as_deref()), (true, "old-id", Some("s")));
+
+        let mut net = paired.clone();
+        assert!(point_to(&mut net, "https://x.onrender.com", false));
+        assert!(!net.registered && net.device_secret.is_none() && net.device_id != "old-id");
+
+        let mut same = paired.clone();
+        assert!(!point_to(&mut same, "https://pc.local:8443", false));
+        assert_eq!(same, paired);
     }
 
     #[test]

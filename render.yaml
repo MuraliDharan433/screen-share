@@ -3,6 +3,7 @@ services:
     name: easy-remote-connect
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./server/Dockerfile
     dockerContext: .
     healthCheckPath: /health

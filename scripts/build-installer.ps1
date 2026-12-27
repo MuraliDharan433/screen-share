@@ -24,6 +24,15 @@ if (-not $ok) { throw "The agent did not build." }
 
 $version = [regex]::Match((Get-Content (Join-Path $root "agent\Cargo.toml") -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
 New-Item -ItemType Directory -Force (Join-Path $root "release") | Out-Null
-$out = Join-Path $root "release\EasyRemoteConnect-Setup-$version.exe"
+$internet = $ServerUrl -and -not $env:PRC_CA_BASE64 -and $ServerUrl -notmatch "localhost|127\.0\.0\.1"
+$kind = if ($internet) { "Internet-Setup" } else { "Setup" }
+$out = Join-Path $root "release\EasyRemoteConnect-$kind-$version.exe"
 Copy-Item (Join-Path $root "agent\target\release\erc-agent.exe") $out -Force
 Write-Host "Built: $out"
+if ($internet) {
+  # Goes to GitHub, so the hosted server offers it on its "Add device" page.
+  $hosted = Join-Path $root "server\hosted-downloads"
+  Get-ChildItem $hosted -Filter "EasyRemoteConnect-Internet-Setup-*.exe" | Remove-Item
+  Copy-Item $out $hosted
+  Write-Host "Ready to push in: $hosted"
+}

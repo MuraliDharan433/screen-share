@@ -84,12 +84,14 @@
   <!-- First-time setup -->
   <section class="card" id="setup" hidden>
     <h2>Connect this device to your server</h2>
-    <div class="muted">This device just tried to register itself automatically and couldn't reach a server yet
+    <div class="muted" id="setup-net" hidden>One step left. On the Controller PC, open <b>Add device</b>, click <b>Generate pairing code</b>
+      and copy it. Paste it below within 10 minutes, then click <b>Register this device</b>.</div>
+    <div class="muted" id="setup-lan">This device just tried to register itself automatically and couldn't reach a server yet
       (none configured, or it's offline) — this device's ID is <code id="setup-devid"></code>. You can either
       wait (it keeps retrying every time the agent starts) or pair it manually below.</div>
     <label for="pair">Pairing code</label>
     <textarea id="pair" placeholder="PRC1.…" spellcheck="false"></textarea>
-    <div class="muted">From the controller (open your server's URL in a browser), open <b>Add device</b> and generate one — or just
+    <div class="muted" id="setup-hint">From the controller (open your server's URL in a browser), open <b>Add device</b> and generate one — or just
       fill in the server URL below and leave the code blank to register with no code at all.</div>
     <details>
       <summary class="muted">Enter server and code separately</summary>
@@ -208,6 +210,10 @@ function render() {
   if (!s.registered) {
     $("setup-devid").textContent = s.deviceId;
     if (!$("name").value) $("name").value = s.deviceName;
+    const internet = /^https:\/\/[^/:]+$/.test(s.defaultServer || "");
+    $("setup-net").hidden = !internet;
+    $("setup-lan").hidden = $("setup-hint").hidden = internet;
+    if (internet && !$("server").value) $("server").value = s.defaultServer;
   }
   if (s.registered) {
     $("devid").textContent = s.deviceId;

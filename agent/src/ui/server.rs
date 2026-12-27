@@ -143,6 +143,7 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
                     "version": env!("CARGO_PKG_VERSION"),
                     "registered": cfg.registered,
                     "serverUrl": cfg.server_url,
+                    "defaultServer": option_env!("PRC_DEFAULT_SERVER"),
                     "unattended": cfg.unattended && cfg.pin_hash.is_some(),
                     "alwaysAllow": cfg.always_allow.map(|g| g.names()),
                     "autostart": autostart::is_enabled(),
@@ -218,14 +219,7 @@ fn api(ctx: &Ctx, method: &Method, path: &str, v: &Value) -> Resp {
         (Method::Post, "/api/reset") => {
             {
                 let mut cfg = ctx.cfg.lock().unwrap();
-                cfg.registered = false;
-                cfg.device_id = uuid::Uuid::new_v4().to_string(); // the old ID stays registered (or revoked) on the old server
-                cfg.server_url = None;
-                cfg.device_secret = None;
-                cfg.unattended = false;
-                cfg.pin_salt = None;
-                cfg.pin_hash = None;
-                cfg.always_allow = None;
+                cfg.forget_server();
                 if let Err(e) = config::save(&ctx.dir, &cfg) {
                     return err(500, &e.to_string());
                 }

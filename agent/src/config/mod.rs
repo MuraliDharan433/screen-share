@@ -36,6 +36,11 @@ impl Config {
     pub fn new(device_id: String) -> Self {
         Config { device_id, registered: false, server_url: None, device_secret: None, unattended: false, pin_salt: None, pin_hash: None, always_allow: None }
     }
+
+    /// Unpaired again, ready for another server. The new ID matters: the old one stays known to the old server.
+    pub fn forget_server(&mut self) {
+        *self = Config::new(uuid::Uuid::new_v4().to_string());
+    }
 }
 
 /// Platform config directory, e.g. ~/Library/Application Support/EasyRemoteConnect on macOS.

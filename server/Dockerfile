@@ -13,6 +13,7 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 COPY server/src ./src
 COPY server/tsconfig.json ./
+COPY server/hosted-downloads ./downloads
 COPY --from=web /app/server/public ./public
 RUN mkdir data && chown node:node data
 USER node
